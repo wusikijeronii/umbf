@@ -45,3 +45,9 @@ set_target_properties(${PROJECT_NAME}
     PROPERTIES
     CXX_EXTENSIONS YES
 )
+
+if(BUILD_TESTING)
+    add_executable(umbf_material_test tests/material.cpp)
+    target_link_libraries(umbf_material_test PRIVATE umbf)
+    add_test(NAME umbf_material COMMAND umbf_material_test)
+endif()

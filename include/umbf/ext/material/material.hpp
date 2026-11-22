@@ -34,7 +34,17 @@ namespace umbf
     /** Material properties only. Embedded textures live in a following images-list file. */
     struct Material final : Block
     {
-        MaterialNode albedo;
+        MaterialNode albedo{{1.0f, 1.0f, 1.0f}};
+        f32 metallic = 0.0f;
+        f32 roughness = 1.0f;
+        f32 normal_scale = 1.0f;
+        f32 occlusion_strength = 1.0f;
+        amal::vec3 emission{0.0f};
+        // Indices into the scene image list. Metallic and roughness use B and G respectively.
+        i32 metallic_roughness_texture = -1;
+        i32 normal_texture = -1;
+        i32 emission_texture = -1;
+        i32 occlusion_texture = -1;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };

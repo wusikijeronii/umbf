@@ -6,14 +6,30 @@ namespace umbf::registry
     {
         void write_material(acul::bin_stream &stream, umbf::Block *block)
         {
-            stream.write(static_cast<Material *>(block)->albedo);
+            const auto &m = *static_cast<const Material *>(block);
+            stream.write(m.albedo).write(u8{1});
+            stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
+                .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
+                .write(m.emission_texture).write(m.occlusion_texture);
         }
 
         umbf::Block *read_material(acul::bin_stream &stream)
         {
-            auto *material = acul::alloc<Material>();
-            stream.read(material->albedo);
-            return material;
+            auto m = acul::make_unique<Material>();
+            stream.read(m->albedo);
+            // The original payload ended with the albedo node. The stream is bounded to this block.
+            if (stream.pos() != stream.size())
+            {
+                u8 version = 0;
+                stream.read(version);
+                if (version != 1) throw acul::runtime_error("Unsupported PBR material version");
+                stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
+                    .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
+                    .read(m->emission_texture).read(m->occlusion_texture);
+            }
+            else if (m->albedo.textured)
+                m->albedo.rgb = amal::vec3{1.0f}; // Legacy textured shaders used the sampled color directly.
+            return m.release();
         }
 
         void write_material_info(acul::bin_stream &stream, umbf::Block *block)
