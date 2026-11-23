@@ -23,6 +23,7 @@ namespace umbf
         enum : u32
         {
             image = 0x7684573F,
+            image_cube = 0xC858FA29,
             image_atlas = 0xA3903A92,
             images_list = 0xB1E7C51A,
         };
@@ -90,6 +91,20 @@ namespace umbf
          */
     };
 
+    // Mip-major, tightly packed rows and faces in +X, -X, +Y, -Y, +Z, -Z order.
+    // Face coordinates follow the Vulkan cube map convention.
+    struct ImageCube final : Block
+    {
+        u32 face_size = 0;
+        u32 mip_count = 0;
+        acul::vector<acul::string> channels;
+        ImageFormat format{};
+        acul::vector<u8> pixels;
+
+        UMBF_EXPORT size_t pixel_byte_count() const;
+        u32 signature() const noexcept override { return sign_block::image_cube; }
+    };
+
     struct ImageList final : Block
     {
         acul::vector<ResourceRange> images;
@@ -124,6 +139,7 @@ namespace umbf
     namespace registry
     {
         extern UMBF_EXPORT const BlockStream image;
+        extern UMBF_EXPORT const BlockStream image_cube;
         extern UMBF_EXPORT const BlockStream image_atlas;
         extern UMBF_EXPORT const BlockStream image_list;
         extern UMBF_EXPORT const SegmentCodec segment_image_codec;
@@ -131,6 +147,7 @@ namespace umbf
 
     inline void insert_image_streams(registry::HashResolver &resolver)
     {
+        resolver.block_streams[sign_block::image_cube] = &registry::image_cube;
         resolver.block_streams[sign_block::image] = &registry::image;
         resolver.block_streams[sign_block::image_atlas] = &registry::image_atlas;
         resolver.block_streams[sign_block::images_list] = &registry::image_list;

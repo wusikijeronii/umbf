@@ -2,6 +2,32 @@
 #include <cstring>
 #include <umbf/ext/image/image.hpp>
 
+#include <bit>
+#include <limits>
+
+size_t umbf::ImageCube::pixel_byte_count() const
+{
+    if (!face_size || !mip_count || mip_count > static_cast<u32>(std::bit_width(face_size)) ||
+        channels.empty() || channels.size() > UINT8_MAX)
+        throw acul::runtime_error("Invalid cube image dimensions or channels");
+    const auto bytes = format.bytes_per_channel;
+    const bool valid_uint = format.type == ImageFormat::Type::uint && (bytes == 1 || bytes == 2 || bytes == 4);
+    const bool valid_float = format.type == ImageFormat::Type::sfloat && (bytes == 2 || bytes == 4);
+    if (!valid_uint && !valid_float) throw acul::runtime_error("Unsupported cube channel format");
+
+    const size_t stride = 6 * channels.size() * bytes;
+    size_t size = 0;
+    for (u32 mip = 0; mip < mip_count; ++mip)
+    {
+        const u64 side = face_size >> mip;
+        const u64 area = side * side;
+        if (area > (std::numeric_limits<size_t>::max() - size) / stride)
+            throw acul::runtime_error("Cube image byte size overflow");
+        size += static_cast<size_t>(area) * stride;
+    }
+    return size;
+}
+
 namespace umbf::registry
 {
     namespace
@@ -65,6 +91,31 @@ namespace umbf::registry
                 acul::release(image);
                 throw;
             }
+        }
+
+        void write_cube(acul::bin_stream &stream, Block *block)
+        {
+            const auto &cube = *static_cast<const ImageCube *>(block);
+            if (cube.pixels.size() != cube.pixel_byte_count()) throw acul::runtime_error("Invalid cube pixels");
+            stream.write(cube.face_size).write(cube.mip_count).write(static_cast<u8>(cube.channels.size()));
+            for (const auto &name : cube.channels) stream.write(name);
+            stream.write(cube.format.bytes_per_channel).write(cube.format.type);
+            stream.write(reinterpret_cast<const char *>(cube.pixels.data()), cube.pixels.size());
+        }
+
+        Block *read_cube(acul::bin_stream &stream)
+        {
+            auto cube = acul::make_unique<ImageCube>();
+            u8 count;
+            stream.read(cube->face_size).read(cube->mip_count).read(count);
+            cube->channels.resize(count);
+            for (auto &name : cube->channels) stream.read(name);
+            stream.read(cube->format.bytes_per_channel).read(cube->format.type);
+            const size_t size = cube->pixel_byte_count();
+            if (size != stream.size() - stream.pos()) throw acul::runtime_error("Invalid cube pixel payload");
+            cube->pixels.resize(size);
+            stream.read(reinterpret_cast<char *>(cube->pixels.data()), size);
+            return cube.release();
         }
 
         void write_image_atlas(acul::bin_stream &stream, umbf::Block *block)
@@ -451,6 +502,7 @@ namespace umbf::registry
     } // namespace
 
     const BlockStream image{read_image, write_image};
+    const BlockStream image_cube{read_cube, write_cube};
     const BlockStream image_atlas{read_image_atlas, write_image_atlas};
     const BlockStream image_list{read_image_list, write_image_list};
     const SegmentCodec segment_image_codec{encode_compressed_image_segment, decode_compressed_image_segment};
