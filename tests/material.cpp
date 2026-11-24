@@ -14,6 +14,10 @@ int main()
     material.emission_texture = 3;
     material.occlusion_texture = 2;
 
+    material.alpha_mode = umbf::AlphaMode::mask;
+    material.opacity = 0.75f;
+    material.alpha_cutoff = 0.375f;
+
     acul::bin_stream legacy;
     legacy.write(material.albedo);
     auto read = [](acul::bin_stream &bytes) {
@@ -26,6 +30,18 @@ int main()
         old->roughness != 1.0f || old->metallic_roughness_texture != -1 || old->normal_texture != -1)
         return 1;
 
+    auto opaque_defaults = [](const umbf::Material &m) {
+        return m.alpha_mode == umbf::AlphaMode::opaque && m.opacity == 1.0f && m.alpha_cutoff == 0.5f;
+    };
+    if (!opaque_defaults(*old)) return 4;
+    acul::bin_stream v1;
+    v1.write(material.albedo).write(u8{1}).write(material.metallic).write(material.roughness)
+      .write(material.normal_scale).write(material.occlusion_strength).write(material.emission)
+      .write(material.metallic_roughness_texture).write(material.normal_texture)
+      .write(material.emission_texture).write(material.occlusion_texture);
+    auto previous = read(v1);
+    if (!opaque_defaults(*previous) || previous->albedo.rgb != material.albedo.rgb) return 5;
+
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -35,6 +51,8 @@ int main()
         loaded->metallic_roughness_texture != 2 || loaded->normal_texture != 1 ||
         loaded->emission_texture != 3 || loaded->occlusion_texture != 2)
         return 2;
+    if (loaded->alpha_mode != material.alpha_mode || loaded->opacity != material.opacity ||
+        loaded->alpha_cutoff != material.alpha_cutoff) return 6;
     current.pos(0);
     current.size(current.size() - 1);
     try { read(current); }

@@ -31,6 +31,8 @@ namespace umbf
         i16 texture_id = -1;
     };
 
+    enum class AlphaMode : u8 { opaque, mask };
+
     /** Material properties only. Embedded textures live in a following images-list file. */
     struct Material final : Block
     {
@@ -45,6 +47,10 @@ namespace umbf
         i32 normal_texture = -1;
         i32 emission_texture = -1;
         i32 occlusion_texture = -1;
+
+        AlphaMode alpha_mode = AlphaMode::opaque;
+        f32 opacity = 1.0f;
+        f32 alpha_cutoff = 0.5f;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };

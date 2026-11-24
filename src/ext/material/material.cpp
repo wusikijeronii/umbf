@@ -4,13 +4,22 @@ namespace umbf::registry
 {
     namespace
     {
+        void validate_coverage(const Material &m)
+        {
+            if ((m.alpha_mode != AlphaMode::opaque && m.alpha_mode != AlphaMode::mask) ||
+                !(m.opacity >= 0.0f && m.opacity <= 1.0f && m.alpha_cutoff >= 0.0f && m.alpha_cutoff <= 1.0f))
+                throw acul::runtime_error("Invalid PBR material coverage");
+        }
+
         void write_material(acul::bin_stream &stream, umbf::Block *block)
         {
             const auto &m = *static_cast<const Material *>(block);
-            stream.write(m.albedo).write(u8{1});
+            validate_coverage(m);
+            stream.write(m.albedo).write(u8{2});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
-                .write(m.emission_texture).write(m.occlusion_texture);
+                .write(m.emission_texture).write(m.occlusion_texture)
+                .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff);
         }
 
         umbf::Block *read_material(acul::bin_stream &stream)
@@ -22,10 +31,15 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version != 1) throw acul::runtime_error("Unsupported PBR material version");
+                if (version != 1 && version != 2) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
+                if (version == 2)
+                {
+                    stream.read(m->alpha_mode).read(m->opacity).read(m->alpha_cutoff);
+                    validate_coverage(*m);
+                }
             }
             else if (m->albedo.textured)
                 m->albedo.rgb = amal::vec3{1.0f}; // Legacy textured shaders used the sampled color directly.
