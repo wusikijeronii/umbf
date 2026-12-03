@@ -51,6 +51,8 @@ namespace umbf
         AlphaMode alpha_mode = AlphaMode::opaque;
         f32 opacity = 1.0f;
         f32 alpha_cutoff = 0.5f;
+        f32 coat_weight = 0.0f;
+        f32 coat_roughness = 0.1f;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };

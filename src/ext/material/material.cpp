@@ -11,15 +11,22 @@ namespace umbf::registry
                 throw acul::runtime_error("Invalid PBR material coverage");
         }
 
+        void validate_coat(const Material &m)
+        {
+            if (!(m.coat_weight >= 0 && m.coat_weight <= 1 && m.coat_roughness >= 0 && m.coat_roughness <= 1))
+                throw acul::runtime_error("Invalid PBR clearcoat parameters");
+        }
+
         void write_material(acul::bin_stream &stream, umbf::Block *block)
         {
             const auto &m = *static_cast<const Material *>(block);
             validate_coverage(m);
-            stream.write(m.albedo).write(u8{2});
+            validate_coat(m);
+            stream.write(m.albedo).write(u8{3});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
-                .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff);
+                .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff).write(m.coat_weight).write(m.coat_roughness);
         }
 
         umbf::Block *read_material(acul::bin_stream &stream)
@@ -31,14 +38,19 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version != 1 && version != 2) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 3) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
-                if (version == 2)
+                if (version >= 2)
                 {
                     stream.read(m->alpha_mode).read(m->opacity).read(m->alpha_cutoff);
                     validate_coverage(*m);
+                }
+                if (version >= 3)
+                {
+                    stream.read(m->coat_weight).read(m->coat_roughness);
+                    validate_coat(*m);
                 }
             }
             else if (m->albedo.textured)
