@@ -51,6 +51,8 @@ int main()
     if (read(v2)->coat_weight != 0 || previous->coat_weight != 0 || old->coat_weight != 0) return 7;
     material.coat_weight = 0.75f;
     material.coat_roughness = 0.19f;
+    material.sheen_color = {0.1f, 0.4f, 0.9f};
+    material.sheen_roughness = 0.64f;
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -63,6 +65,7 @@ int main()
     if (loaded->alpha_mode != material.alpha_mode || loaded->opacity != material.opacity ||
         loaded->alpha_cutoff != material.alpha_cutoff) return 6;
     if (loaded->coat_weight != material.coat_weight || loaded->coat_roughness != material.coat_roughness) return 8;
+    if (loaded->sheen_color != material.sheen_color || loaded->sheen_roughness != material.sheen_roughness || old->sheen_color != amal::vec3{0}) return 9;
     current.pos(0);
     current.size(current.size() - 1);
     try { read(current); }

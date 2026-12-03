@@ -17,16 +17,24 @@ namespace umbf::registry
                 throw acul::runtime_error("Invalid PBR clearcoat parameters");
         }
 
+        void validate_sheen(const Material &m)
+        {
+            for (float v : {m.sheen_color.x, m.sheen_color.y, m.sheen_color.z, m.sheen_roughness})
+                if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid PBR sheen parameters");
+        }
+
         void write_material(acul::bin_stream &stream, umbf::Block *block)
         {
             const auto &m = *static_cast<const Material *>(block);
             validate_coverage(m);
             validate_coat(m);
-            stream.write(m.albedo).write(u8{3});
+            validate_sheen(m);
+            stream.write(m.albedo).write(u8{4});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
-                .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff).write(m.coat_weight).write(m.coat_roughness);
+                .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff).write(m.coat_weight).write(m.coat_roughness)
+                .write(m.sheen_color).write(m.sheen_roughness);
         }
 
         umbf::Block *read_material(acul::bin_stream &stream)
@@ -38,7 +46,7 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 3) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 4) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
@@ -51,6 +59,11 @@ namespace umbf::registry
                 {
                     stream.read(m->coat_weight).read(m->coat_roughness);
                     validate_coat(*m);
+                }
+                if (version >= 4)
+                {
+                    stream.read(m->sheen_color).read(m->sheen_roughness);
+                    validate_sheen(*m);
                 }
             }
             else if (m->albedo.textured)

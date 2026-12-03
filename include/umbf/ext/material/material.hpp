@@ -53,6 +53,8 @@ namespace umbf
         f32 alpha_cutoff = 0.5f;
         f32 coat_weight = 0.0f;
         f32 coat_roughness = 0.1f;
+        amal::vec3 sheen_color{0};
+        f32 sheen_roughness = 0.5f;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };
