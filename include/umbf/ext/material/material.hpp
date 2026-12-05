@@ -55,6 +55,8 @@ namespace umbf
         f32 coat_roughness = 0.1f;
         amal::vec3 sheen_color{0};
         f32 sheen_roughness = 0.5f;
+        // Positive values enable a deep water surface, with one base wavelength per UV period.
+        f32 water_frequency = 0.0f;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };

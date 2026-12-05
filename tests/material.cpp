@@ -53,6 +53,7 @@ int main()
     material.coat_roughness = 0.19f;
     material.sheen_color = {0.1f, 0.4f, 0.9f};
     material.sheen_roughness = 0.64f;
+    material.water_frequency = 2.4f;
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -66,6 +67,7 @@ int main()
         loaded->alpha_cutoff != material.alpha_cutoff) return 6;
     if (loaded->coat_weight != material.coat_weight || loaded->coat_roughness != material.coat_roughness) return 8;
     if (loaded->sheen_color != material.sheen_color || loaded->sheen_roughness != material.sheen_roughness || old->sheen_color != amal::vec3{0}) return 9;
+    if (loaded->water_frequency != material.water_frequency || old->water_frequency != 0.f) return 10;
     current.pos(0);
     current.size(current.size() - 1);
     try { read(current); }

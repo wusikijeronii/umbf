@@ -1,4 +1,5 @@
 #include <umbf/ext/material/material.hpp>
+#include <cmath>
 
 namespace umbf::registry
 {
@@ -23,18 +24,25 @@ namespace umbf::registry
                 if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid PBR sheen parameters");
         }
 
+        void validate_water(const Material &m)
+        {
+            if (!(m.water_frequency >= 0.0f) || !std::isfinite(m.water_frequency))
+                throw acul::runtime_error("Invalid water wave frequency");
+        }
+
         void write_material(acul::bin_stream &stream, umbf::Block *block)
         {
             const auto &m = *static_cast<const Material *>(block);
             validate_coverage(m);
             validate_coat(m);
             validate_sheen(m);
-            stream.write(m.albedo).write(u8{4});
+            validate_water(m);
+            stream.write(m.albedo).write(u8{5});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
                 .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff).write(m.coat_weight).write(m.coat_roughness)
-                .write(m.sheen_color).write(m.sheen_roughness);
+                .write(m.sheen_color).write(m.sheen_roughness).write(m.water_frequency);
         }
 
         umbf::Block *read_material(acul::bin_stream &stream)
@@ -46,7 +54,7 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 4) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 5) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
@@ -64,6 +72,11 @@ namespace umbf::registry
                 {
                     stream.read(m->sheen_color).read(m->sheen_roughness);
                     validate_sheen(*m);
+                }
+                if (version >= 5)
+                {
+                    stream.read(m->water_frequency);
+                    validate_water(*m);
                 }
             }
             else if (m->albedo.textured)
