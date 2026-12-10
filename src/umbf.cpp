@@ -1,3 +1,7 @@
+#ifndef ACUL_ZSTD_ENABLE
+    #error "UMBF requires zstd support. Build acul with ACUL_ZSTD_ENABLE=ON."
+#endif
+
 #include <acul/memory/shared_ptr.hpp>
 #include <acul/memory/unique_ptr.hpp>
 #include <acul/io/stdio.hpp>
@@ -7,7 +11,6 @@
 #include <acul/io/fs/file.hpp>
 #include <acul/io/fs/path.hpp>
 #include <acul/log.hpp>
-#include <cstdlib>
 #include <inttypes.h>
 #include <umbf/umbf.hpp>
 #include "read.hpp"
@@ -44,7 +47,7 @@ namespace umbf
             return signature != 0u || (tag == 0u && size == 0u);
         }
 
-        bool read_block_view(const SegmentBuffer &segment, u32 block_count, u32 requested, PayloadView &view,
+        bool read_block_view(ByteView segment, u32 block_count, u32 requested, PayloadView &view,
                              u64 *header_offset = nullptr, u64 *block_end = nullptr)
         {
             if (requested >= block_count) return false;
@@ -55,14 +58,14 @@ namespace umbf
                 u32 signature = 0u;
                 u32 tag = 0u;
                 u64 size = 0u;
-                if (offset > segment.size() || detail::block_header_size > segment.size() - offset ||
-                    !read_block_header(segment.data() + offset, segment.size() - offset, signature, tag, size))
+                if (offset > segment.size || detail::block_header_size > segment.size - offset ||
+                    !read_block_header(segment.data + offset, segment.size - offset, signature, tag, size))
                     return false;
                 offset += detail::block_header_size;
-                if (size > segment.size() - offset) return false;
+                if (size > segment.size - offset) return false;
                 if (index == requested)
                 {
-                    view = {signature, tag, segment.data() + offset, size};
+                    view = {signature, tag, segment.data + offset, size};
                     if (header_offset) *header_offset = current_header;
                     if (block_end) *block_end = offset + size;
                     return true;
@@ -349,7 +352,7 @@ namespace umbf
                 add_payload(file, 0u, nullptr, 0u, segment, 0u);
                 return true;
             }
-            assert(registry::resolver && "Registry is not initialized");
+            ACUL_ASSERT(registry::resolver && "Registry is not initialized");
             const auto *block_stream = registry::resolver->get_block_stream(signature);
             if (!block_stream) throw acul::runtime_error("No UMBF writer for block");
             acul::bin_stream stream;
@@ -611,9 +614,9 @@ namespace umbf
         return acul::make_op_success();
     }
 
-    acul::op_result read_segment(const ReadDescriptor &view, const Segment &segment, acul::vector<char> &dst)
+    acul::op_result get_encoded_segment(const ReadDescriptor &view, const Segment &segment, ByteView &bytes)
     {
-        dst.clear();
+        bytes = {};
         if (!view.file || !view.mapping || segment.offset > view.payload_size ||
             segment.size > view.payload_size - segment.offset)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
@@ -621,8 +624,22 @@ namespace umbf
         if (view.payload_offset > size || segment.offset > size - view.payload_offset ||
             segment.size > size - view.payload_offset - segment.offset)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
-        const ByteView bytes{view.mapping->data() + view.payload_offset + segment.offset, segment.size};
+        bytes = {view.mapping->data() + view.payload_offset + segment.offset, segment.size};
+        return acul::make_op_success();
+    }
+
+    acul::op_result read_segment(const ReadDescriptor &view, const Segment &segment, acul::vector<char> &dst)
+    {
+        dst.clear();
+        ByteView bytes;
+        ACUL_TRY(get_encoded_segment(view, segment, bytes));
         return detail::decode_segment(bytes, segment, dst);
+    }
+
+    bool get_block_view(ByteView bytes, u32 count, u32 index, PayloadView &block) noexcept
+    {
+        block = {};
+        return read_block_view(bytes, count, index, block);
     }
 
     u32 calculate_checksum(const acul::vector<Segment> &segments) noexcept
@@ -637,7 +654,7 @@ namespace umbf
     bool get_block_view(const SegmentBuffer &segment, u32 block_count, u32 block_index, PayloadView &block) noexcept
     {
         block = {};
-        return read_block_view(segment, block_count, block_index, block);
+        return read_block_view({segment.data(), segment.size()}, block_count, block_index, block);
     }
 
     acul::op_result read_block(const ReadDescriptor &view, u32 segment_index, u32 block_index, acul::vector<char> &data,
@@ -649,7 +666,7 @@ namespace umbf
             block_index >= view.file->sg_table[segment_index].block_count)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         ACUL_TRY(read_segment(view, segment_index, data));
-        if (!read_block_view(data, view.file->sg_table[segment_index].block_count, block_index, block))
+        if (!read_block_view({data.data(), data.size()}, view.file->sg_table[segment_index].block_count, block_index, block))
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         return acul::make_op_success();
     }
@@ -911,23 +928,31 @@ namespace umbf
 
     bool write_block_to_stream(acul::bin_stream &stream, const Block &value)
     {
-        const u32 signature = value.signature();
-        if (!signature || !registry::resolver)
+        const size_t length_offset = stream.size();
+        const size_t read_pos = stream.pos();
+        size_t rollback_size = length_offset;
+        try
         {
-            stream.write(0ULL);
+            stream.write(u64{0});
+            rollback_size = stream.size();
+            const u32 signature = value.signature();
+            if (!signature || !registry::resolver) return false;
+            const auto *value_stream = registry::resolver->get_block_stream(signature);
+            if (!value_stream)
+            {
+                UMBF_LOG_WARN("no writer is registered for UMBF value 0x%08x", signature);
+                return false;
+            }
+            stream.write(signature).write(value.tag);
+            value_stream->write(stream, const_cast<Block *>(&value));
+            stream.write_at(length_offset, static_cast<u64>(stream.size() - rollback_size));
+        }
+        catch (...)
+        {
+            stream.pos(read_pos);
+            stream.size(rollback_size);
             return false;
         }
-        const auto *value_stream = registry::resolver->get_block_stream(signature);
-        if (!value_stream)
-        {
-            UMBF_LOG_WARN("no writer is registered for UMBF value 0x%08x", signature);
-            stream.write(0ULL);
-            return false;
-        }
-        acul::bin_stream payload;
-        value_stream->write(payload, const_cast<Block *>(&value));
-        stream.write(static_cast<u64>(sizeof(u32) * 2u + payload.size())).write(signature).write(value.tag);
-        if (payload.size() != 0u) stream.write(payload.data(), payload.size());
         return true;
     }
 

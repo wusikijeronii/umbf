@@ -314,6 +314,8 @@ namespace umbf
     UMBF_EXPORT acul::op_result read_segment(const ReadDescriptor &descriptor, u32 segment_index,
                                              acul::vector<char> &dst);
     UMBF_EXPORT u32 calculate_checksum(const acul::vector<Segment> &segments) noexcept;
+    UMBF_EXPORT acul::op_result get_encoded_segment(const ReadDescriptor &view, const Segment &segment, ByteView &bytes);
+    UMBF_EXPORT bool get_block_view(ByteView bytes, u32 count, u32 index, PayloadView &block) noexcept;
     UMBF_EXPORT bool get_block_view(const SegmentBuffer &segment, u32 block_count, u32 block_index,
                                     PayloadView &block) noexcept;
     UMBF_EXPORT acul::op_result read_block(const ReadDescriptor &descriptor, u32 segment_index, u32 block_index,

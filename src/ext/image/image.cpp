@@ -1,7 +1,10 @@
+#ifndef ACUL_ZSTD_ENABLE
+    #error "UMBF requires zstd support. Build acul with ACUL_ZSTD_ENABLE=ON."
+#endif
+
 #include <acul/cstring.hpp>
 #include <acul/utility.hpp>
 #include <acul/io/fs/file.hpp>
-#include <cstring>
 #include <umbf/ext/image/image.hpp>
 
 namespace umbf::registry

@@ -138,3 +138,16 @@ namespace std
         }
     };
 } // namespace std
+
+namespace acul
+{
+    inline size_t memory_usage_of(memory_usage_tag, const umbf::mesh::Face &value)
+    {
+        return sizeof(value) + get_memory_usage(value.vertices) - sizeof(value.vertices);
+    }
+    inline size_t memory_usage_of(memory_usage_tag, const umbf::mesh::Geometry &value)
+    {
+        return sizeof(value) + get_memory_usage(value.vertices, value.faces, value.indices) - sizeof(value.vertices) -
+               sizeof(value.faces) - sizeof(value.indices);
+    }
+} // namespace acul

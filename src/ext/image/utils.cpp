@@ -39,7 +39,7 @@ namespace umbf
     {
         const size_t pixel_stride = image_info.channels.size() * image_info.format.bytes_per_channel;
         const size_t total_bytes = image_info.size();
-        assert(pixel_stride == 0 || total_bytes % pixel_stride == 0);
+        ACUL_ASSERT(pixel_stride == 0 || total_bytes % pixel_stride == 0);
         acul::byte *dst = acul::mem_allocator<acul::byte>::allocate(total_bytes);
         for (size_t i = 0; i < total_bytes; i += pixel_stride) memcpy(dst + i, color_data, pixel_stride);
         image_info.pixels = dst;
@@ -74,7 +74,7 @@ namespace umbf
     template <typename S, typename T>
     void *convert_image_channel_bits(const void *source, u64 size, int src_channels, int dst_channels)
     {
-        assert(source);
+        ACUL_ASSERT(source);
         auto src = reinterpret_cast<const S *>(source);
         const u64 pixel_count = size / sizeof(S) / src_channels;
         const u64 total_count = pixel_count * dst_channels;
