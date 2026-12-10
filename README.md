@@ -143,8 +143,8 @@ Scripts enumerated below are placed in the `scripts` directory.
 
 ### External repositories
 
-- [umbf-convert](https://repos.wusikijeronii.me/app3d/umbf-convert)
-- [umbf-viewer](https://repos.wusikijeronii.me/app3d/umbf-viewer)
+- [umbf-convert](https://repos.wusikijeronii.me/umbf-convert)
+- [umbf-viewer](https://repos.wusikijeronii.me/umbf-viewer)
 
 ## Building
 
@@ -162,9 +162,9 @@ Scripts enumerated below are placed in the `scripts` directory.
 ### Bundled submodules
 The following dependencies are included as git submodules and must be checked out when cloning:
 
-- [acbt](https://repos.wusikijeronii.me/app3d/acbt)
-- [acul](https://repos.wusikijeronii.me/app3d/acul)
-- [amal](https://repos.wusikijeronii.me/app3d/amal)
+- [acbt](https://repos.wusikijeronii.me/acbt)
+- [acul](https://repos.wusikijeronii.me/acul)
+- [amal](https://repos.wusikijeronii.me/amal)
 
 ## License
 This project is licensed under the [MIT License](LICENSE).
