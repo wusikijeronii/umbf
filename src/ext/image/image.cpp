@@ -1,18 +1,23 @@
+#ifndef ACUL_ZSTD_ENABLE
+    #error "UMBF requires zstd support. build acul with ACUL_ZSTD_ENABLE=ON."
+#endif
+
+#include <acul/cstring.hpp>
 #include <acul/io/fs/file.hpp>
-#include <cstring>
+#include <acul/utility.hpp>
 #include <umbf/ext/image/image.hpp>
 
 #include <bit>
 #include <limits>
 
-size_t umbf::ImageCube::pixel_byte_count() const
+size_t umbf::image_cube::pixel_byte_count() const
 {
     if (!face_size || !mip_count || mip_count > static_cast<u32>(std::bit_width(face_size)) ||
         channels.empty() || channels.size() > UINT8_MAX)
         throw acul::runtime_error("Invalid cube image dimensions or channels");
     const auto bytes = format.bytes_per_channel;
-    const bool valid_uint = format.type == ImageFormat::Type::uint && (bytes == 1 || bytes == 2 || bytes == 4);
-    const bool valid_float = format.type == ImageFormat::Type::sfloat && (bytes == 2 || bytes == 4);
+    const bool valid_uint = format.type == image_type::uint && (bytes == 1 || bytes == 2 || bytes == 4);
+    const bool valid_float = format.type == image_type::sfloat && (bytes == 2 || bytes == 4);
     if (!valid_uint && !valid_float) throw acul::runtime_error("Unsupported cube channel format");
 
     const size_t stride = 6 * channels.size() * bytes;
@@ -32,16 +37,16 @@ namespace umbf::registry
 {
     namespace
     {
-        u64 pixel_data_size(const Image2D &image)
+        u64 pixel_data_size(const image2d &image)
         {
-            if (image.channels.size() > UINT8_MAX) throw acul::runtime_error("Too many image channel names");
+            if (image.channels.size() > UINT8_MAX) throw acul::runtime_error("too many image channel names");
             const u64 count = static_cast<u64>(image.width) * image.height;
             const u64 stride = static_cast<u64>(image.format.bytes_per_channel) * image.channels.size();
-            if (stride && count > UINT64_MAX / stride) throw acul::runtime_error("Image byte size overflow");
+            if (stride && count > UINT64_MAX / stride) throw acul::runtime_error("image byte size overflow");
             return count * stride;
         }
 
-        void write_image_info(acul::bin_stream &stream, Image2D *image)
+        void write_image_info(acul::bin_stream &stream, image2d *image)
         {
             stream.write(image->width).write(image->height);
             const u8 channels_count = static_cast<u8>(image->channels.size());
@@ -50,16 +55,16 @@ namespace umbf::registry
             stream.write(image->format.bytes_per_channel).write(image->format.type);
         }
 
-        void write_image(acul::bin_stream &stream, umbf::Block *block)
+        void write_image(acul::bin_stream &stream, struct block *block)
         {
-            auto *image = static_cast<Image2D *>(block);
+            auto *image = static_cast<image2d *>(block);
             const u64 size = pixel_data_size(*image);
-            if (size && !image->pixels) throw acul::runtime_error("Pixels cannot be null");
+            if (size && !image->pixels) throw acul::runtime_error("pixels cannot be null");
             write_image_info(stream, image);
             if (size) stream.write(static_cast<const char *>(image->pixels), size);
         }
 
-        void read_image_info(acul::bin_stream &stream, Image2D *image)
+        void read_image_info(acul::bin_stream &stream, image2d *image)
         {
             u8 channels_count;
             stream.read(image->width).read(image->height).read(channels_count);
@@ -68,19 +73,19 @@ namespace umbf::registry
             stream.read(image->format.bytes_per_channel).read(image->format.type);
         }
 
-        umbf::Block *read_image(acul::bin_stream &stream)
+        block *read_image(acul::bin_stream &stream)
         {
-            auto *image = acul::alloc<Image2D>();
+            auto *image = acul::alloc<image2d>();
             try
             {
                 read_image_info(stream, image);
                 const u64 size = pixel_data_size(*image);
                 if (stream.pos() > stream.size() || size > stream.size() - stream.pos())
-                    throw acul::runtime_error("Truncated image pixels");
+                    throw acul::runtime_error("truncated image pixels");
                 if (size)
                 {
                     image->pixels = acul::alloc_n<char>(static_cast<size_t>(size));
-                    if (!image->pixels) throw acul::runtime_error("Failed to allocate image pixels");
+                    if (!image->pixels) throw acul::runtime_error("failed to allocate image pixels");
                     stream.read(static_cast<char *>(image->pixels), static_cast<size_t>(size));
                 }
                 return image;
@@ -93,9 +98,9 @@ namespace umbf::registry
             }
         }
 
-        void write_cube(acul::bin_stream &stream, Block *block)
+        void write_cube(acul::bin_stream &stream, struct block *block)
         {
-            const auto &cube = *static_cast<const ImageCube *>(block);
+            const auto &cube = *static_cast<const struct image_cube *>(block);
             if (cube.pixels.size() != cube.pixel_byte_count()) throw acul::runtime_error("Invalid cube pixels");
             stream.write(cube.face_size).write(cube.mip_count).write(static_cast<u8>(cube.channels.size()));
             for (const auto &name : cube.channels) stream.write(name);
@@ -103,9 +108,9 @@ namespace umbf::registry
             stream.write(reinterpret_cast<const char *>(cube.pixels.data()), cube.pixels.size());
         }
 
-        Block *read_cube(acul::bin_stream &stream)
+        block *read_cube(acul::bin_stream &stream)
         {
-            auto cube = acul::make_unique<ImageCube>();
+            auto cube = acul::make_unique<struct image_cube>();
             u8 count;
             stream.read(cube->face_size).read(cube->mip_count).read(count);
             cube->channels.resize(count);
@@ -118,17 +123,17 @@ namespace umbf::registry
             return cube.release();
         }
 
-        void write_image_atlas(acul::bin_stream &stream, umbf::Block *block)
+        void write_image_atlas(acul::bin_stream &stream, struct block *block)
         {
-            auto *atlas = static_cast<Atlas *>(block);
+            auto *atlas = static_cast<struct atlas *>(block);
             stream.write(atlas->padding).write(static_cast<u16>(atlas->pack_data.size()));
             for (auto &rect : atlas->pack_data)
                 stream.write(rect.size.x).write(rect.size.y).write(rect.offset.x).write(rect.offset.y);
         }
 
-        umbf::Block *read_image_atlas(acul::bin_stream &stream)
+        block *read_image_atlas(acul::bin_stream &stream)
         {
-            auto *atlas = acul::alloc<Atlas>();
+            auto *atlas = acul::alloc<struct atlas>();
             u16 count;
             stream.read(atlas->padding).read(count);
             atlas->pack_data.resize(count);
@@ -137,10 +142,10 @@ namespace umbf::registry
             return atlas;
         }
 
-        void write_image_list(acul::bin_stream &stream, umbf::Block *block)
+        void write_image_list(acul::bin_stream &stream, struct block *block)
         {
-            const auto &images = static_cast<ImageList *>(block)->images;
-            if (images.size() > UINT32_MAX) throw acul::runtime_error("Too many images");
+            const auto &images = static_cast<struct image_list *>(block)->images;
+            if (images.size() > UINT32_MAX) throw acul::runtime_error("too many images");
             stream.write(static_cast<u32>(images.size()));
             for (const auto &entry : images)
                 stream.write(entry.header.vendor_sign)
@@ -151,9 +156,9 @@ namespace umbf::registry
                     .write(entry.blocks.block_count);
         }
 
-        umbf::Block *read_image_list(acul::bin_stream &stream)
+        block *read_image_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<ImageList>();
+            auto *list = acul::alloc<struct image_list>();
             u32 count = 0u;
             stream.read(count);
             list->images.resize(count);
@@ -177,7 +182,7 @@ namespace umbf::registry
             return up_distance <= upper_left_distance ? up : upper_left;
         }
 
-        enum class ScanlineFilter : u8
+        enum class scanline_filter : u8
         {
             none,
             sub,
@@ -187,7 +192,7 @@ namespace umbf::registry
             loco_i
         };
 
-        struct ImagePayloadLayout
+        struct image_payload_layout
         {
             u64 pixel_offset = 0u;
             u64 scanline_size = 0u;
@@ -196,7 +201,7 @@ namespace umbf::registry
             u32 height = 0u;
         };
 
-        bool read_image_payload_layout(const char *data, u64 size, bool filtered, ImagePayloadLayout &layout)
+        bool read_image_payload_layout(const char *data, u64 size, bool filtered, image_payload_layout &layout)
         {
             constexpr u64 fixed_prefix_size = sizeof(u32) * 2u + sizeof(u8);
             if (!data || size < fixed_prefix_size) return false;
@@ -213,7 +218,7 @@ namespace umbf::registry
                 {
                     if (offset >= size) return false;
                     const auto *terminator = static_cast<const char *>(
-                        std::memchr(data + static_cast<size_t>(offset), '\0', static_cast<size_t>(size - offset)));
+                        acul::memchr(data + static_cast<size_t>(offset), '\0', static_cast<size_t>(size - offset)));
                     if (!terminator) return false;
                     offset = static_cast<u64>(terminator - data) + 1u;
                 }
@@ -240,21 +245,21 @@ namespace umbf::registry
             return true;
         }
 
-        u8 filter_prediction(ScanlineFilter filter, u8 left, u8 up, u8 upper_left)
+        u8 filter_prediction(scanline_filter filter, u8 left, u8 up, u8 upper_left)
         {
             switch (filter)
             {
-                case ScanlineFilter::none:
+                case scanline_filter::none:
                     return 0u;
-                case ScanlineFilter::sub:
+                case scanline_filter::sub:
                     return left;
-                case ScanlineFilter::up:
+                case scanline_filter::up:
                     return up;
-                case ScanlineFilter::paeth:
+                case scanline_filter::paeth:
                     return paeth_predictor(left, up, upper_left);
-                case ScanlineFilter::average:
+                case scanline_filter::average:
                     return static_cast<u8>((static_cast<u16>(left) + up) / 2u);
-                case ScanlineFilter::loco_i:
+                case scanline_filter::loco_i:
                     if (upper_left >= amal::max(left, up)) return amal::min(left, up);
                     if (upper_left <= amal::min(left, up)) return amal::max(left, up);
                     return static_cast<u8>(static_cast<int>(left) + static_cast<int>(up) - upper_left);
@@ -262,15 +267,16 @@ namespace umbf::registry
             return 0u;
         }
 
-        struct ScanlineAnalysis
+        struct scanline_analysis
         {
             u64 horizontal_error = 0u;
             u64 vertical_error = 0u;
         };
 
-        ScanlineAnalysis analyze_scanline(const u8 *current, const u8 *previous, u64 scanline_size, u64 bytes_per_pixel)
+        scanline_analysis analyze_scanline(const u8 *current, const u8 *previous, u64 scanline_size,
+                                           u64 bytes_per_pixel)
         {
-            ScanlineAnalysis result;
+            scanline_analysis result;
             for (u64 x = 0u; x < scanline_size; ++x)
             {
                 const int value = current[x];
@@ -282,8 +288,8 @@ namespace umbf::registry
             return result;
         }
 
-        void select_scanline_candidates(const ScanlineAnalysis &analysis, u64 scanline_size,
-                                        ScanlineFilter (&candidates)[3])
+        void select_scanline_candidates(const scanline_analysis &analysis, u64 scanline_size,
+                                        scanline_filter (&candidates)[3])
         {
             const bool horizontal_dominates = analysis.horizontal_error <= UINT64_MAX / 2u &&
                                               analysis.horizontal_error * 2u < analysis.vertical_error;
@@ -292,31 +298,31 @@ namespace umbf::registry
             const u64 smooth_threshold = scanline_size <= UINT64_MAX / 8u ? scanline_size * 8u : UINT64_MAX;
             if (horizontal_dominates)
             {
-                candidates[0] = ScanlineFilter::sub;
-                candidates[1] = ScanlineFilter::paeth;
-                candidates[2] = ScanlineFilter::loco_i;
+                candidates[0] = scanline_filter::sub;
+                candidates[1] = scanline_filter::paeth;
+                candidates[2] = scanline_filter::loco_i;
             }
             else if (vertical_dominates)
             {
-                candidates[0] = ScanlineFilter::up;
-                candidates[1] = ScanlineFilter::paeth;
-                candidates[2] = ScanlineFilter::loco_i;
+                candidates[0] = scanline_filter::up;
+                candidates[1] = scanline_filter::paeth;
+                candidates[2] = scanline_filter::loco_i;
             }
             else if (analysis.horizontal_error < smooth_threshold && analysis.vertical_error < smooth_threshold)
             {
-                candidates[0] = ScanlineFilter::paeth;
-                candidates[1] = ScanlineFilter::average;
-                candidates[2] = ScanlineFilter::loco_i;
+                candidates[0] = scanline_filter::paeth;
+                candidates[1] = scanline_filter::average;
+                candidates[2] = scanline_filter::loco_i;
             }
             else
             {
-                candidates[0] = ScanlineFilter::none;
-                candidates[1] = ScanlineFilter::paeth;
-                candidates[2] = ScanlineFilter::loco_i;
+                candidates[0] = scanline_filter::none;
+                candidates[1] = scanline_filter::paeth;
+                candidates[2] = scanline_filter::loco_i;
             }
         }
 
-        u64 filter_scanline(ScanlineFilter filter, const u8 *current, const u8 *previous, u64 scanline_size,
+        u64 filter_scanline(scanline_filter filter, const u8 *current, const u8 *previous, u64 scanline_size,
                             u64 bytes_per_pixel, acul::vector<u8> &dst)
         {
             u64 score = 0u;
@@ -335,7 +341,7 @@ namespace umbf::registry
 
         bool filter_image_payload(const char *data, u64 size, acul::vector<char> &dst)
         {
-            ImagePayloadLayout layout;
+            image_payload_layout layout;
             if (!read_image_payload_layout(data, size, false, layout) || size > UINT64_MAX - layout.height)
                 return false;
 
@@ -348,12 +354,12 @@ namespace umbf::registry
             {
                 const auto *current = pixels + y * layout.scanline_size;
                 const auto *previous = y == 0u ? nullptr : current - layout.scanline_size;
-                ScanlineFilter candidates[3];
+                scanline_filter candidates[3];
                 select_scanline_candidates(
                     analyze_scanline(current, previous, layout.scanline_size, layout.bytes_per_pixel),
                     layout.scanline_size, candidates);
                 u64 best_score = UINT64_MAX;
-                ScanlineFilter best_filter = ScanlineFilter::none;
+                scanline_filter best_filter = scanline_filter::none;
                 for (const auto filter : candidates)
                 {
                     const u64 score = filter_scanline(filter, current, previous, layout.scanline_size,
@@ -374,7 +380,7 @@ namespace umbf::registry
 
         bool unfilter_image_payload(const char *data, u64 size, acul::vector<char> &dst)
         {
-            ImagePayloadLayout layout;
+            image_payload_layout layout;
             if (!read_image_payload_layout(data, size, true, layout) ||
                 layout.pixel_size > UINT64_MAX - layout.pixel_offset)
                 return false;
@@ -386,8 +392,8 @@ namespace umbf::registry
             for (u64 y = 0u; y < layout.height; ++y)
             {
                 if (source_offset >= size) return false;
-                const auto filter = static_cast<ScanlineFilter>(static_cast<u8>(data[source_offset++]));
-                if (filter > ScanlineFilter::loco_i || layout.scanline_size > size - source_offset) return false;
+                const auto filter = static_cast<scanline_filter>(static_cast<u8>(data[source_offset++]));
+                if (filter > scanline_filter::loco_i || layout.scanline_size > size - source_offset) return false;
                 const auto *filtered_scanline = reinterpret_cast<const u8 *>(data + static_cast<size_t>(source_offset));
                 auto *current = pixels + y * layout.scanline_size;
                 const auto *previous = y == 0u ? nullptr : current - layout.scanline_size;
@@ -452,7 +458,7 @@ namespace umbf::registry
             return true;
         }
 
-        acul::op_result encode_compressed_image_segment(const SegmentBuffer &segment, u32 block_count, int compression,
+        acul::op_result encode_compressed_image_segment(const segment_buffer &segment, u32 block_count, int compression,
                                                         acul::vector<char> &dst)
         {
             constexpr u8 transform_none = 0u;
@@ -494,16 +500,16 @@ namespace umbf::registry
                     dst.clear();
                     return acul::make_op_error(ACUL_OP_ERROR_GENERIC);
                 }
-                dst = std::move(restored);
+                dst = acul::move(restored);
             }
             return acul::make_op_success();
         }
 
     } // namespace
 
-    const BlockStream image{read_image, write_image};
-    const BlockStream image_cube{read_cube, write_cube};
-    const BlockStream image_atlas{read_image_atlas, write_image_atlas};
-    const BlockStream image_list{read_image_list, write_image_list};
-    const SegmentCodec segment_image_codec{encode_compressed_image_segment, decode_compressed_image_segment};
+    const block_stream image{read_image, write_image};
+    const block_stream image_cube{read_cube, write_cube};
+    const block_stream image_atlas{read_image_atlas, write_image_atlas};
+    const block_stream image_list{read_image_list, write_image_list};
+    const segment_codec segment_image_codec{encode_compressed_image_segment, decode_compressed_image_segment};
 } // namespace umbf::registry

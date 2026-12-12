@@ -1,5 +1,8 @@
 #pragma once
 
+#include <acul/memory/shared_ptr.hpp>
+#include <acul/memory/unique_ptr.hpp>
+#include <acul/type_traits.hpp>
 #include "image.hpp"
 
 namespace umbf
@@ -8,11 +11,11 @@ namespace umbf
     /// @param image Image block
     /// @param atlas Atlas block
     /// @param src Source images
-    UMBF_EXPORT void fill_atlas_pixels(const acul::shared_ptr<Image2D> &image, const acul::shared_ptr<Atlas> &atlas,
-                                       const acul::vector<acul::shared_ptr<Image2D>> &src);
+    UMBF_EXPORT void fill_atlas_pixels(const acul::shared_ptr<image2d> &image, const acul::shared_ptr<atlas> &atlas,
+                                       const acul::vector<acul::shared_ptr<image2d>> &src);
 
     // Create transparent pixel depending on image format
-    UMBF_EXPORT acul::unique_ptr<void> make_clear_pixel(const umbf::ImageFormat &format, size_t channel_count);
+    UMBF_EXPORT acul::unique_ptr<void> make_clear_pixel(const image_format &format, size_t channel_count);
 
     /**
      * @brief Fills the pixel data of an image with a specified color based on the image format.
@@ -23,7 +26,7 @@ namespace umbf
      * @param color The color to fill the image with, represented as a acul::vec4.
      * @param image The ImageInfo structure containing the image details, including the format.
      */
-    UMBF_EXPORT void fill_color_pixels(void *color, Image2D &image);
+    UMBF_EXPORT void fill_color_pixels(void *color, image2d &image);
 
     /**
      * @brief Copies pixel data from the source image to a specified area in the destination image.
@@ -38,7 +41,7 @@ namespace umbf
      * @throws acul::runtime_error if the image formats of the source and destination images do not match
      *         or if the specified rectangular area is out of the bounds of the destination image.
      */
-    UMBF_EXPORT void copy_pixels_to_area(const Image2D &src, Image2D &dst, const amal::irect &rect);
+    UMBF_EXPORT void copy_pixels_to_area(const image2d &src, image2d &dst, const amal::irect &rect);
 
     /**
      * @brief Converts a raw pixel buffer from one format/channel layout to another.
@@ -51,8 +54,8 @@ namespace umbf
      * @param dst_channels Destination channel count.
      * @return Newly allocated converted buffer or nullptr on failure.
      */
-    UMBF_EXPORT void *convert_buffer(const void *source, size_t source_size, const ImageFormat &src_format,
-                                     int src_channels, const ImageFormat &dst_format, int dst_channels);
+    UMBF_EXPORT void *convert_buffer(const void *source, size_t source_size, const image_format &src_format,
+                                     int src_channels, const image_format &dst_format, int dst_channels);
 
     /**
      * @brief Converts the provided image to a specified format and channel configuration.
@@ -63,13 +66,13 @@ namespace umbf
      * @return  A new buffer is dynamically allocated for the converted image data based on the specified
      * destination format and channel configuration.
      */
-    inline void *convert_image(const Image2D &image, ImageFormat format, int channels)
+    inline void *convert_image(const image2d &image, image_format format, int channels)
     {
         const int src_channels = static_cast<int>(image.channels.size());
         return convert_buffer(image.pixels, image.size(), image.format, src_channels, format, channels);
     }
 
-    struct SkylineHeuristic
+    struct skyline_heuristic
     {
         enum enum_type : u8
         {
@@ -80,7 +83,7 @@ namespace umbf
 
     namespace detail
     {
-        struct SkylineNode
+        struct skyline_node
         {
             i32 x = 0;
             i32 y = 0;
@@ -88,32 +91,32 @@ namespace umbf
         };
     } // namespace detail
 
-    class SkylinePacker
+    class skyline_packer
     {
     public:
-        SkylinePacker() = default;
-        UMBF_EXPORT explicit SkylinePacker(const amal::ivec2 &atlas_size, i32 padding = 0);
+        skyline_packer() = default;
+        UMBF_EXPORT explicit skyline_packer(const amal::ivec2 &atlas_size, i32 padding = 0);
 
         UMBF_EXPORT void reset(const amal::ivec2 &atlas_size, i32 padding = 0);
         UMBF_EXPORT bool add_locked(const amal::irect &rect);
         UMBF_EXPORT bool pack_rect(amal::irect &rect,
-                                   SkylineHeuristic::enum_type heuristic = SkylineHeuristic::bottom_left);
+                                   skyline_heuristic::enum_type heuristic = skyline_heuristic::bottom_left);
         UMBF_EXPORT bool pack_rects(acul::vector<amal::irect> &rects, u32 locked_count,
-                                    SkylineHeuristic::enum_type heuristic = SkylineHeuristic::bottom_left);
+                                    skyline_heuristic::enum_type heuristic = skyline_heuristic::bottom_left);
 
     private:
         amal::ivec2 _atlas_size{0, 0};
         i32 _padding = 0;
-        acul::vector<detail::SkylineNode> _skyline_nodes;
+        acul::vector<detail::skyline_node> _skyline_nodes;
         acul::vector<amal::irect> _waste_rects;
         acul::vector<amal::irect> _used_rects;
     };
 
     UMBF_EXPORT bool pack_skyline(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                                  SkylineHeuristic::enum_type heuristic = SkylineHeuristic::bottom_left,
+                                  skyline_heuristic::enum_type heuristic = skyline_heuristic::bottom_left,
                                   i32 padding = 0);
 
-    struct MaxRectsHeuristic
+    struct max_rects_heuristic_scope
     {
         enum enum_type : u8
         {
@@ -125,7 +128,9 @@ namespace umbf
         };
     };
 
-    struct MaxRectsTransformBits
+    using max_rects_heuristic = max_rects_heuristic_scope::enum_type;
+
+    struct max_rects_transform_bits
     {
         enum enum_type : u8
         {
@@ -133,11 +138,11 @@ namespace umbf
             rotate = 0x1,
             scale = 0x2
         };
-        using flag_bitmask = std::true_type;
+        using flag_bitmask = acul::true_type;
     };
-    using MaxRectsTransform = acul::flags<MaxRectsTransformBits>;
+    using max_rects_transform = acul::flags<max_rects_transform_bits>;
 
-    struct MaxRectsPackResult
+    struct max_rects_pack_result
     {
         bool packed = false;
         f32 scale = 1.0f;
@@ -147,7 +152,7 @@ namespace umbf
 
     namespace detail
     {
-        struct MaxRectsCandidate
+        struct max_rects_candidate
         {
             bool valid = false;
             bool flipped = false;
@@ -157,21 +162,21 @@ namespace umbf
         };
     } // namespace detail
 
-    class MaxRectsPacker
+    class max_rects_packer
     {
     public:
-        MaxRectsPacker() = default;
-        UMBF_EXPORT explicit MaxRectsPacker(const amal::ivec2 &atlas_size, i32 padding = 0);
+        max_rects_packer() = default;
+        UMBF_EXPORT explicit max_rects_packer(const amal::ivec2 &atlas_size, i32 padding = 0);
 
         UMBF_EXPORT void reset(const amal::ivec2 &atlas_size, i32 padding = 0);
         UMBF_EXPORT bool add_locked(const amal::irect &rect);
-        UMBF_EXPORT bool pack_rect(amal::irect &rect, MaxRectsTransform *transform = nullptr,
-                                   MaxRectsHeuristic::enum_type heuristic = MaxRectsHeuristic::best_short_side_fit,
-                                   MaxRectsTransform allowed_transforms = MaxRectsTransformBits::none);
-        UMBF_EXPORT MaxRectsPackResult pack_rects(
-            acul::vector<amal::irect> &rects, u32 locked_count, acul::vector<MaxRectsTransform> *transforms = nullptr,
-            MaxRectsHeuristic::enum_type heuristic = MaxRectsHeuristic::best_short_side_fit,
-            MaxRectsTransform allowed_transforms = MaxRectsTransformBits::none);
+        UMBF_EXPORT bool pack_rect(amal::irect &rect, max_rects_transform *transform = nullptr,
+                                   max_rects_heuristic heuristic = max_rects_heuristic::best_short_side_fit,
+                                   max_rects_transform allowed_transforms = max_rects_transform_bits::none);
+        UMBF_EXPORT max_rects_pack_result pack_rects(
+            acul::vector<amal::irect> &rects, u32 locked_count, acul::vector<max_rects_transform> *transforms = nullptr,
+            max_rects_heuristic heuristic = max_rects_heuristic::best_short_side_fit,
+            max_rects_transform allowed_transforms = max_rects_transform_bits::none);
 
     private:
         amal::ivec2 _atlas_size{0, 0};
@@ -180,25 +185,25 @@ namespace umbf
         acul::vector<amal::irect> _used_rects;
     };
 
-    UMBF_EXPORT MaxRectsPackResult
+    UMBF_EXPORT max_rects_pack_result
     pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                   acul::vector<MaxRectsTransform> *transforms = nullptr,
-                   MaxRectsHeuristic::enum_type heuristic = MaxRectsHeuristic::best_short_side_fit,
-                   MaxRectsTransform allowed_transforms = MaxRectsTransformBits::none, i32 padding = 0);
+                   acul::vector<max_rects_transform> *transforms = nullptr,
+                   max_rects_heuristic heuristic = max_rects_heuristic::best_short_side_fit,
+                   max_rects_transform allowed_transforms = max_rects_transform_bits::none, i32 padding = 0);
 
-    inline MaxRectsPackResult
+    inline max_rects_pack_result
     pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                   MaxRectsHeuristic::enum_type heuristic = MaxRectsHeuristic::best_short_side_fit,
-                   MaxRectsTransform allowed_transforms = MaxRectsTransformBits::none, i32 padding = 0)
+                   max_rects_heuristic heuristic = max_rects_heuristic::best_short_side_fit,
+                   max_rects_transform allowed_transforms = max_rects_transform_bits::none, i32 padding = 0)
     {
         return pack_max_rects(atlas_size, locked_count, rects, nullptr, heuristic, allowed_transforms, padding);
     }
 
-    inline MaxRectsPackResult
+    inline max_rects_pack_result
     pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                   acul::vector<MaxRectsTransform> &transforms,
-                   MaxRectsHeuristic::enum_type heuristic = MaxRectsHeuristic::best_short_side_fit,
-                   MaxRectsTransform allowed_transforms = MaxRectsTransformBits::none, i32 padding = 0)
+                   acul::vector<max_rects_transform> &transforms,
+                   max_rects_heuristic heuristic = max_rects_heuristic::best_short_side_fit,
+                   max_rects_transform allowed_transforms = max_rects_transform_bits::none, i32 padding = 0)
     {
         return pack_max_rects(atlas_size, locked_count, rects, &transforms, heuristic, allowed_transforms, padding);
     }

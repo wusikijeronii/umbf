@@ -4,30 +4,30 @@ namespace umbf::registry
 {
     namespace
     {
-        void write_object_info(acul::bin_stream &stream, umbf::Block *block)
+        void write_object_info(acul::bin_stream &stream, struct block *block)
         {
-            auto *object = static_cast<ObjectInfo *>(block);
+            auto *object = static_cast<struct scene::object_info *>(block);
             stream.write(object->id).write(object->parent_id).write(object->name);
         }
 
-        umbf::Block *read_object_info(acul::bin_stream &stream)
+        block *read_object_info(acul::bin_stream &stream)
         {
-            auto *object = acul::alloc<ObjectInfo>();
+            auto *object = acul::alloc<struct scene::object_info>();
             stream.read(object->id).read(object->parent_id).read(object->name);
             return object;
         }
 
-        void write_object_list(acul::bin_stream &stream, umbf::Block *block)
+        void write_object_list(acul::bin_stream &stream, struct block *block)
         {
-            const auto &objects = static_cast<ObjectList *>(block)->objects;
-            if (objects.size() > UINT32_MAX) throw acul::runtime_error("Too many scene objects");
+            const auto &objects = static_cast<struct scene::object_list *>(block)->objects;
+            if (objects.size() > UINT32_MAX) throw acul::runtime_error("too many scene objects");
             stream.write(static_cast<u32>(objects.size()));
             for (const auto &range : objects) stream.write(range.first_block).write(range.block_count);
         }
 
-        umbf::Block *read_object_list(acul::bin_stream &stream)
+        block *read_object_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<ObjectList>();
+            auto *list = acul::alloc<struct scene::object_list>();
             u32 count = 0u;
             stream.read(count);
             list->objects.resize(count);
@@ -35,9 +35,9 @@ namespace umbf::registry
             return list;
         }
 
-        void write_mesh(acul::bin_stream &stream, umbf::Block *block)
+        void write_mesh(acul::bin_stream &stream, struct block *block)
         {
-            auto *mesh = static_cast<mesh::Mesh *>(block);
+            auto *mesh = static_cast<scene::mesh *>(block);
             auto &geometry = mesh->geometry;
 
             stream.write(static_cast<u32>(geometry.vertices.size()))
@@ -56,17 +56,17 @@ namespace umbf::registry
                     .write(geometry.indices.data() + face.first_vertex, face.count);
             }
 
-            stream.write(geometry.aabb.min)
-                .write(geometry.aabb.max)
+            stream.write(geometry.bounds.min)
+                .write(geometry.bounds.max)
                 .write(mesh->transform.position)
                 .write(mesh->transform.rotation)
                 .write(mesh->transform.scale)
                 .write(mesh->transform.center);
         }
 
-        umbf::Block *read_mesh(acul::bin_stream &stream)
+        block *read_mesh(acul::bin_stream &stream)
         {
-            auto *mesh = acul::alloc<mesh::Mesh>();
+            auto *mesh = acul::alloc<scene::mesh>();
             auto &geometry = mesh->geometry;
             u32 vertex_count = 0u;
             u32 face_count = 0u;
@@ -86,16 +86,16 @@ namespace umbf::registry
                 face.vertices.resize(face_vertex_count);
                 stream.read(face.vertices.data(), face_vertex_count).read(face.normal).read(face.count);
                 if (face.count > geometry.indices.size() - index_offset)
-                    throw acul::runtime_error("Mesh face index range exceeds the declared index buffer");
+                    throw acul::runtime_error("mesh face index range exceeds the declared index buffer");
                 stream.read(geometry.indices.data() + index_offset, face.count);
                 face.first_vertex = static_cast<u32>(index_offset);
                 index_offset += face.count;
             }
             if (index_offset != geometry.indices.size())
-                throw acul::runtime_error("Mesh face index ranges do not cover the declared index buffer");
+                throw acul::runtime_error("mesh face index ranges do not cover the declared index buffer");
 
-            stream.read(geometry.aabb.min)
-                .read(geometry.aabb.max)
+            stream.read(geometry.bounds.min)
+                .read(geometry.bounds.max)
                 .read(mesh->transform.position)
                 .read(mesh->transform.rotation)
                 .read(mesh->transform.scale)
@@ -104,17 +104,17 @@ namespace umbf::registry
         }
     } // namespace
 
-    const BlockStream object_info{read_object_info, write_object_info};
-    const BlockStream mesh{read_mesh, write_mesh};
-    const BlockStream object_list{read_object_list, write_object_list};
+    const block_stream object_info{read_object_info, write_object_info};
+    const block_stream mesh{read_mesh, write_mesh};
+    const block_stream object_list{read_object_list, write_object_list};
 } // namespace umbf::registry
 
 namespace umbf
 {
-    void insert_scene_streams(registry::HashResolver &resolver)
+    void insert_scene_streams(registry::hashmap_resolver &resolver)
     {
         resolver.block_streams[sign_block::object_info] = &registry::object_info;
         resolver.block_streams[sign_block::mesh] = &registry::mesh;
-        resolver.block_streams[sign_block::scene_objects_list] = &registry::object_list;
+        resolver.block_streams[sign_block::objects_list] = &registry::object_list;
     }
 } // namespace umbf

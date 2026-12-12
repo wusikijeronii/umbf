@@ -5,34 +5,34 @@ namespace umbf::registry
 {
     namespace
     {
-        void validate_coverage(const Material &m)
+        void validate_coverage(const struct material &m)
         {
-            if ((m.alpha_mode != AlphaMode::opaque && m.alpha_mode != AlphaMode::mask) ||
+            if ((m.alpha_mode != alpha_mode::opaque && m.alpha_mode != alpha_mode::mask) ||
                 !(m.opacity >= 0.0f && m.opacity <= 1.0f && m.alpha_cutoff >= 0.0f && m.alpha_cutoff <= 1.0f))
                 throw acul::runtime_error("Invalid PBR material coverage");
         }
 
-        void validate_coat(const Material &m)
+        void validate_coat(const struct material &m)
         {
             if (!(m.coat_weight >= 0 && m.coat_weight <= 1 && m.coat_roughness >= 0 && m.coat_roughness <= 1))
                 throw acul::runtime_error("Invalid PBR clearcoat parameters");
         }
 
-        void validate_sheen(const Material &m)
+        void validate_sheen(const struct material &m)
         {
             for (float v : {m.sheen_color.x, m.sheen_color.y, m.sheen_color.z, m.sheen_roughness})
                 if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid PBR sheen parameters");
         }
 
-        void validate_water(const Material &m)
+        void validate_water(const struct material &m)
         {
             if (!(m.water_frequency >= 0.0f) || !std::isfinite(m.water_frequency))
                 throw acul::runtime_error("Invalid water wave frequency");
         }
 
-        void write_material(acul::bin_stream &stream, umbf::Block *block)
+        void write_material(acul::bin_stream &stream, struct block *block)
         {
-            const auto &m = *static_cast<const Material *>(block);
+            const auto &m = *static_cast<const struct material *>(block);
             validate_coverage(m);
             validate_coat(m);
             validate_sheen(m);
@@ -45,9 +45,9 @@ namespace umbf::registry
                 .write(m.sheen_color).write(m.sheen_roughness).write(m.water_frequency);
         }
 
-        umbf::Block *read_material(acul::bin_stream &stream)
+        block *read_material(acul::bin_stream &stream)
         {
-            auto m = acul::make_unique<Material>();
+            auto m = acul::make_unique<struct material>();
             stream.read(m->albedo);
             // The original payload ended with the albedo node. The stream is bounded to this block.
             if (stream.pos() != stream.size())
@@ -84,17 +84,17 @@ namespace umbf::registry
             return m.release();
         }
 
-        void write_material_info(acul::bin_stream &stream, umbf::Block *block)
+        void write_material_info(acul::bin_stream &stream, struct block *block)
         {
-            auto *material = static_cast<MaterialBinding *>(block);
+            auto *material = static_cast<material_binding *>(block);
             stream.write(material->id).write(material->name).write(static_cast<u32>(material->assignments.size()));
             if (!material->assignments.empty())
                 stream.write(material->assignments.data(), material->assignments.size());
         }
 
-        umbf::Block *read_material_info(acul::bin_stream &stream)
+        block *read_material_info(acul::bin_stream &stream)
         {
-            auto *block = acul::alloc<MaterialBinding>();
+            auto *block = acul::alloc<material_binding>();
             u32 count = 0u;
             stream.read(block->id).read(block->name).read(count);
             block->assignments.resize(count);
@@ -102,16 +102,16 @@ namespace umbf::registry
             return block;
         }
 
-        void write_material_range(acul::bin_stream &stream, umbf::Block *block)
+        void write_material_range(acul::bin_stream &stream, struct block *block)
         {
-            auto *range = static_cast<MaterialRange *>(block);
+            auto *range = static_cast<struct material_range *>(block);
             stream.write(range->mat_id).write(static_cast<u32>(range->faces.size()));
             if (!range->faces.empty()) stream.write(range->faces.data(), range->faces.size());
         }
 
-        umbf::Block *read_material_range(acul::bin_stream &stream)
+        block *read_material_range(acul::bin_stream &stream)
         {
-            auto *block = acul::alloc<MaterialRange>();
+            auto *block = acul::alloc<struct material_range>();
             u32 count = 0u;
             stream.read(block->mat_id).read(count);
             block->faces.resize(count);
@@ -119,10 +119,10 @@ namespace umbf::registry
             return block;
         }
 
-        void write_material_list(acul::bin_stream &stream, umbf::Block *block)
+        void write_material_list(acul::bin_stream &stream, struct block *block)
         {
-            const auto &materials = static_cast<MaterialList *>(block)->materials;
-            if (materials.size() > UINT32_MAX) throw acul::runtime_error("Too many materials");
+            const auto &materials = static_cast<struct material_list *>(block)->materials;
+            if (materials.size() > UINT32_MAX) throw acul::runtime_error("too many materials");
             stream.write(static_cast<u32>(materials.size()));
             for (const auto &entry : materials)
                 stream.write(entry.header.vendor_sign)
@@ -133,9 +133,9 @@ namespace umbf::registry
                     .write(entry.blocks.block_count);
         }
 
-        umbf::Block *read_material_list(acul::bin_stream &stream)
+        block *read_material_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<MaterialList>();
+            auto *list = acul::alloc<struct material_list>();
             u32 count = 0u;
             stream.read(count);
             list->materials.resize(count);
@@ -150,16 +150,16 @@ namespace umbf::registry
         }
     } // namespace
 
-    const BlockStream material{read_material, write_material};
-    const BlockStream material_info{read_material_info, write_material_info};
-    const BlockStream material_range{read_material_range, write_material_range};
-    const BlockStream material_list{read_material_list, write_material_list};
+    const block_stream material{read_material, write_material};
+    const block_stream material_info{read_material_info, write_material_info};
+    const block_stream material_range{read_material_range, write_material_range};
+    const block_stream material_list{read_material_list, write_material_list};
 } // namespace umbf::registry
 
 namespace acul
 {
     template <>
-    bin_stream &bin_stream::read(umbf::MaterialNode &dst)
+    bin_stream &bin_stream::read(umbf::material_node &dst)
     {
         u16 data = 0u;
         read(dst.rgb).read(data);
@@ -171,7 +171,7 @@ namespace acul
 
 namespace umbf
 {
-    void insert_material_streams(registry::HashResolver &resolver)
+    void insert_material_streams(registry::hashmap_resolver &resolver)
     {
         resolver.block_streams[sign_block::material] = &registry::material;
         resolver.block_streams[sign_block::material_info] = &registry::material_info;

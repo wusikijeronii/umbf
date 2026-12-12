@@ -1,8 +1,8 @@
 #include <umbf/ext/scene/utils.hpp>
 
-namespace umbf::mesh
+namespace umbf::scene
 {
-    void fill_vertex_groups(const mesh::Geometry &geometry, acul::vector<mesh::VertexGroup> &groups)
+    void fill_vertex_groups(const struct geometry &geometry, acul::vector<vertex_group> &groups)
     {
         groups.resize(geometry.group_count);
         for (size_t face_index = 0; face_index < geometry.faces.size(); ++face_index)
@@ -14,4 +14,4 @@ namespace umbf::mesh
             }
         }
     }
-} // namespace umbf::mesh
+} // namespace umbf::scene
