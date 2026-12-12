@@ -203,7 +203,7 @@ namespace umbf
     struct file_descriptor_base
     {
         acul::path path;
-        acul::shared_ptr<file> file;
+        acul::shared_ptr<struct file> file;
         u64 file_offset = 0;
         u64 file_size = 0;
         u64 payload_offset = 0;
@@ -311,8 +311,7 @@ namespace umbf
     UMBF_EXPORT acul::op_result set_segment_table(read_descriptor &rd, const acul::vector<segment> &segments);
     UMBF_EXPORT acul::op_result read_segment(const read_descriptor &rd, const segment &segment,
                                              acul::vector<char> &dst);
-    UMBF_EXPORT acul::op_result read_segment(const read_descriptor &rd, u32 segment_index,
-                                             acul::vector<char> &dst);
+    UMBF_EXPORT acul::op_result read_segment(const read_descriptor &rd, u32 segment_index, acul::vector<char> &dst);
     UMBF_EXPORT u32 calculate_checksum(const acul::vector<segment> &segments) noexcept;
     UMBF_EXPORT acul::op_result get_encoded_segment(const read_descriptor &view, const segment &segment,
                                                     byte_view &bytes);
@@ -321,8 +320,8 @@ namespace umbf
                                     payload_view &block) noexcept;
     UMBF_EXPORT acul::op_result read_block(const read_descriptor &rd, u32 segment_index, u32 block_index,
                                            acul::vector<char> &segment_data, payload_view &block);
-    UMBF_EXPORT acul::op_result read_block(const read_descriptor &rd, u64 index,
-                                           acul::vector<char> &segment_data, payload_view &block);
+    UMBF_EXPORT acul::op_result read_block(const read_descriptor &rd, u64 index, acul::vector<char> &segment_data,
+                                           payload_view &block);
     UMBF_EXPORT void close_read_descriptor(read_descriptor &rd) noexcept;
     UMBF_EXPORT void close_write_descriptor(write_descriptor &wd) noexcept;
     UMBF_EXPORT acul::unique_ptr<block> get_block(const block_iterator &iterator);
