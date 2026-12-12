@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <acul/enum.hpp>
 #include <acul/memory/shared_ptr.hpp>
 #include <acul/string/utils.hpp>
 #include <acul/vector.hpp>
@@ -23,43 +24,46 @@ namespace umbf
         enum : u32
         {
             image = 0x7684573F,
-            image_atlas = 0xA3903A92,
             images_list = 0xB1E7C51A,
+            atlas = 0xA3903A92,
         };
     } // namespace sign_block
 
-    struct ImageFormat
+    struct image_type_scope
     {
-        struct Type
+        enum enum_type : u8
         {
-            enum enum_type : u8
-            {
-                none,
-                uint,
-                sfloat,
-            };
+            none,
+            uint,
+            sfloat,
         };
-        u8 type;
+    };
+
+    using image_type = image_type_scope::enum_type;
+
+    struct image_format
+    {
+        image_type type;
         u8 bytes_per_channel;
 
-        constexpr bool operator==(const ImageFormat &rhs) const
+        constexpr bool operator==(const image_format &rhs) const
         {
             return type == rhs.type && bytes_per_channel == rhs.bytes_per_channel;
         }
 
 #if !(defined(__cpp_impl_three_way_comparison) && __cpp_impl_three_way_comparison >= 201907)
-        constexpr bool operator!=(const ImageFormat &rhs) const { return !(*this == rhs); }
+        constexpr bool operator!=(const image_format &rhs) const { return !(*this == rhs); }
 #endif
     };
 
     // Represents a 2D image asset block.
-    struct Image2D : Block
+    struct image2d : block
     {
     public:
         u32 width;                           //< Width of the image in pixels.
         u32 height;                          //< Height of the image in pixels.
         acul::vector<acul::string> channels; //< Names of the channels (e.g., "Red", "Green", "Blue").
-        ImageFormat format;                  //< Format of the image data.
+        image_format format;                 //< Format of the image data.
         void *pixels = nullptr;              //< Pointer to the raw pixel data.
 
         /**
@@ -90,26 +94,19 @@ namespace umbf
          */
     };
 
-    struct ImageList final : Block
+    struct image_list final : block
     {
-        acul::vector<ResourceRange> images;
+        acul::vector<resource_range> images;
 
         u32 signature() const noexcept override { return sign_block::images_list; }
     };
 
-    /**
-     * @brief Represents an atlas image block, derived from `Image2D`.
-     *
-     * The `Atlas` structure extends `Image2D` to support texture atlases. It includes
-     * additional fields to manage atlas-specific data such as discarded steps, images
-     * within the atlas, and packing data.
-     */
-    struct Atlas : Block
+    struct atlas : block
     {
         acul::vector<amal::irect> pack_data; //< Data about the placement of images within the atlas.
         i16 padding;                         //< Padding between images in the atlas.
 
-        u32 signature() const noexcept override { return sign_block::image_atlas; }
+        u32 signature() const noexcept override { return sign_block::atlas; }
 
         /**
          * @brief Returns the signature of the atlas block.
@@ -123,20 +120,20 @@ namespace umbf
 
     namespace registry
     {
-        extern UMBF_EXPORT const BlockStream image;
-        extern UMBF_EXPORT const BlockStream image_atlas;
-        extern UMBF_EXPORT const BlockStream image_list;
-        extern UMBF_EXPORT const SegmentCodec segment_image_codec;
+        extern UMBF_EXPORT const block_stream image;
+        extern UMBF_EXPORT const block_stream image_atlas;
+        extern UMBF_EXPORT const block_stream image_list;
+        extern UMBF_EXPORT const segment_codec segment_image_codec;
     } // namespace registry
 
-    inline void insert_image_streams(registry::HashResolver &resolver)
+    inline void insert_image_streams(registry::hashmap_resolver &resolver)
     {
         resolver.block_streams[sign_block::image] = &registry::image;
-        resolver.block_streams[sign_block::image_atlas] = &registry::image_atlas;
         resolver.block_streams[sign_block::images_list] = &registry::image_list;
+        resolver.block_streams[sign_block::atlas] = &registry::image_atlas;
     }
 
-    inline void insert_image_codecs(registry::HashResolver &resolver)
+    inline void insert_image_codecs(registry::hashmap_resolver &resolver)
     {
         resolver.segment_codecs[UMBF_SEGMENT_COMPRESSED_IMAGE] = &registry::segment_image_codec;
     }
@@ -144,22 +141,21 @@ namespace umbf
 
 namespace acul
 {
-    inline string to_string(umbf::ImageFormat::Type::enum_type type)
+    inline string to_string(umbf::image_type type)
     {
         switch (type)
         {
-            case umbf::ImageFormat::Type::uint:
+            case umbf::image_type::uint:
                 return "uint";
-            case umbf::ImageFormat::Type::sfloat:
+            case umbf::image_type::sfloat:
                 return "sfloat";
             default:
                 return "unknown";
         }
     }
 
-    inline string to_string(umbf::ImageFormat format)
+    inline string to_string(umbf::image_format format)
     {
-        return acul::format("%dbit %s", format.bytes_per_channel * 8,
-                            to_string((umbf::ImageFormat::Type::enum_type)format.type).c_str());
+        return acul::format("%dbit %s", format.bytes_per_channel * 8, to_string(format.type).c_str());
     }
 } // namespace acul

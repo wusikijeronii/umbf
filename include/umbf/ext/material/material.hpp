@@ -24,7 +24,7 @@ namespace umbf
         };
     } // namespace sign_block
 
-    struct MaterialNode
+    struct material_node
     {
         amal::vec3 rgb;
         bool textured = false;
@@ -32,21 +32,21 @@ namespace umbf
     };
 
     /** Material properties only. Embedded textures live in a following images-list file. */
-    struct Material final : Block
+    struct material final : block
     {
-        MaterialNode albedo;
+        material_node albedo;
 
         u32 signature() const noexcept override { return sign_block::material; }
     };
 
-    struct MaterialBinding : Block
+    struct material_binding : block
     {
         u64 id = 0u;
         acul::string name;
         acul::vector<u64> assignments;
 
-        MaterialBinding() = default;
-        MaterialBinding(u64 id, const acul::string &name, acul::vector<u64> assignments = {})
+        material_binding() = default;
+        material_binding(u64 id, const acul::string &name, acul::vector<u64> assignments = {})
             : id(id), name(name), assignments(acul::move(assignments))
         {
         }
@@ -54,7 +54,7 @@ namespace umbf
         u32 signature() const noexcept override { return sign_block::material_info; }
     };
 
-    struct MaterialRange : Block
+    struct material_range : block
     {
         u64 mat_id;
         acul::vector<u32> faces;
@@ -62,33 +62,33 @@ namespace umbf
         u32 signature() const noexcept override { return sign_block::material_range; }
     };
 
-    struct MaterialList final : Block
+    struct material_list final : block
     {
-        acul::vector<ResourceRange> materials;
+        acul::vector<resource_range> materials;
 
         u32 signature() const noexcept override { return sign_block::materials_list; }
     };
 
     namespace registry
     {
-        extern UMBF_EXPORT const BlockStream material;
-        extern UMBF_EXPORT const BlockStream material_info;
-        extern UMBF_EXPORT const BlockStream material_range;
-        extern UMBF_EXPORT const BlockStream material_list;
+        extern UMBF_EXPORT const block_stream material;
+        extern UMBF_EXPORT const block_stream material_info;
+        extern UMBF_EXPORT const block_stream material_range;
+        extern UMBF_EXPORT const block_stream material_list;
     } // namespace registry
 
-    UMBF_EXPORT void insert_material_streams(registry::HashResolver &resolver);
+    UMBF_EXPORT void insert_material_streams(registry::hashmap_resolver &resolver);
 } // namespace umbf
 
 namespace acul
 {
     template <>
-    inline bin_stream &bin_stream::write(const umbf::MaterialNode &src)
+    inline bin_stream &bin_stream::write(const umbf::material_node &src)
     {
         const u16 data = src.textured ? ((1u << 15u) | (static_cast<u16>(src.texture_id) & 0x7FFFu)) : 0u;
         return write(src.rgb).write(data);
     }
 
     template <>
-    bin_stream &bin_stream::read(umbf::MaterialNode &dst);
+    bin_stream &bin_stream::read(umbf::material_node &dst);
 } // namespace acul

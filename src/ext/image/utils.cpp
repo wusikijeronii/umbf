@@ -1,33 +1,33 @@
+#include <acul/cstddef.hpp>
+#include <acul/cstring.hpp>
+#include <acul/limits.hpp>
+#include <acul/log.hpp>
 #include <acul/memory/shared_ptr.hpp>
 #include <acul/memory/unique_ptr.hpp>
-#include <acul/cstring.hpp>
-#include <acul/cstddef.hpp>
-#include <acul/limits.hpp>
 #include <acul/type_traits.hpp>
-#include <acul/log.hpp>
 #include <amal/half.hpp>
 #include <oneapi/tbb/parallel_for.h>
 #include <umbf/ext/image/utils.hpp>
 
 namespace umbf
 {
-    using detail::MaxRectsCandidate;
-    using detail::SkylineNode;
+    using detail::max_rects_candidate;
+    using detail::skyline_node;
 
-    void fill_atlas_pixels(const acul::shared_ptr<Image2D> &image, const acul::shared_ptr<Atlas> &atlas,
-                           const acul::vector<acul::shared_ptr<Image2D>> &src)
+    void fill_atlas_pixels(const acul::shared_ptr<image2d> &image, const acul::shared_ptr<atlas> &atlas,
+                           const acul::vector<acul::shared_ptr<image2d>> &src)
     {
         const size_t pixel_size = image->format.bytes_per_channel * image->channels.size();
         acul::vector<acul::byte> color(pixel_size, acul::byte{0});
         fill_color_pixels(color.data(), *image);
         for (size_t index = 0; index < atlas->pack_data.size(); ++index)
         {
-            if (!src[index]->pixels) throw acul::runtime_error("Pixels cannot be null");
+            if (!src[index]->pixels) throw acul::runtime_error("pixels cannot be null");
             copy_pixels_to_area(*src[index], *image, atlas->pack_data[index]);
         }
     }
 
-    acul::unique_ptr<void> make_clear_pixel(const umbf::ImageFormat &format, size_t channel_count)
+    acul::unique_ptr<void> make_clear_pixel(const image_format &format, size_t channel_count)
     {
         const size_t pixel_size = channel_count * format.bytes_per_channel;
         acul::byte *data = acul::mem_allocator<acul::byte>::allocate(pixel_size);
@@ -35,7 +35,7 @@ namespace umbf
         return acul::unique_ptr<void>(data);
     }
 
-    void fill_color_pixels(void *color_data, Image2D &image_info)
+    void fill_color_pixels(void *color_data, image2d &image_info)
     {
         const size_t pixel_stride = image_info.channels.size() * image_info.format.bytes_per_channel;
         const size_t total_bytes = image_info.size();
@@ -45,14 +45,14 @@ namespace umbf
         image_info.pixels = dst;
     }
 
-    void copy_pixels_to_area(const Image2D &src, Image2D &dst, const amal::irect &rect)
+    void copy_pixels_to_area(const image2d &src, image2d &dst, const amal::irect &rect)
     {
-        if (src.format != dst.format) throw acul::runtime_error("Image format mismatch");
+        if (src.format != dst.format) throw acul::runtime_error("image format mismatch");
         if (rect.offset.x < 0 || rect.offset.y < 0 || rect.size.x < 0 || rect.size.y < 0)
-            throw acul::runtime_error("Image area offset and size must be non-negative");
+            throw acul::runtime_error("image area offset and size must be non-negative");
         if (static_cast<i64>(rect.offset.x) + rect.size.x > dst.width ||
             static_cast<i64>(rect.offset.y) + rect.size.y > dst.height)
-            throw acul::runtime_error("Dst area is out of image bounds");
+            throw acul::runtime_error("dst area is out of image bounds");
 
         const size_t bytes_per_pixel = dst.channels.size() * dst.format.bytes_per_channel;
         const size_t src_scanline_bytes = rect.size.x * bytes_per_pixel;
@@ -129,14 +129,14 @@ namespace umbf
         return reinterpret_cast<void *>(buffer);
     }
 
-    // Converts the source image to a specified format and channel depth.
+    // converts the source image to a specified format and channel depth.
     template <typename T>
-    void *convert_from_format(const ImageFormat &src_format, const void *source, u64 size, int src_channels,
+    void *convert_from_format(const image_format &src_format, const void *source, u64 size, int src_channels,
                               int dst_channels)
     {
         switch (src_format.type)
         {
-            case ImageFormat::Type::uint:
+            case image_type::uint:
                 switch (src_format.bytes_per_channel)
                 {
                     case 1:
@@ -147,7 +147,7 @@ namespace umbf
                         return convert_image_channel_bits<u32, T>(source, size, src_channels, dst_channels);
                 }
                 break;
-            case ImageFormat::Type::sfloat:
+            case image_type::sfloat:
                 switch (src_format.bytes_per_channel)
                 {
                     case 2:
@@ -162,8 +162,8 @@ namespace umbf
         return nullptr;
     }
 
-    void *convert_buffer(const void *source, size_t source_size, const ImageFormat &src_format, int src_channels,
-                         const ImageFormat &dst_format, int dst_channels)
+    void *convert_buffer(const void *source, size_t source_size, const image_format &src_format, int src_channels,
+                         const image_format &dst_format, int dst_channels)
     {
         if (!source || source_size == 0 || src_channels <= 0 || dst_channels <= 0) return nullptr;
         const size_t src_stride = static_cast<size_t>(src_channels) * src_format.bytes_per_channel;
@@ -178,7 +178,7 @@ namespace umbf
 
         switch (dst_format.type)
         {
-            case ImageFormat::Type::uint:
+            case image_type::uint:
                 switch (dst_format.bytes_per_channel)
                 {
                     case 1:
@@ -189,7 +189,7 @@ namespace umbf
                         return convert_from_format<u32>(src_format, source, source_size, src_channels, dst_channels);
                 }
                 break;
-            case ImageFormat::Type::sfloat:
+            case image_type::sfloat:
                 switch (dst_format.bytes_per_channel)
                 {
                     case 2:
@@ -204,7 +204,7 @@ namespace umbf
         return nullptr;
     }
 
-    struct SkylineCandidate
+    struct skyline_candidate
     {
         bool valid = false;
         bool from_waste_map = false;
@@ -214,7 +214,7 @@ namespace umbf
         i32 score_secondary = 0;
     };
 
-    struct MaxRectsAttemptResult
+    struct max_rects_attempt_result
     {
         bool packed = false;
         u32 packed_count = 0;
@@ -430,7 +430,7 @@ namespace umbf
     }
 
     static void build_skyline_nodes(const amal::irect &atlas_rect, const acul::vector<amal::irect> &locked_rects,
-                                    acul::vector<SkylineNode> &nodes)
+                                    acul::vector<skyline_node> &nodes)
     {
         nodes.clear();
 
@@ -468,7 +468,7 @@ namespace umbf
         }
     }
 
-    static bool skyline_rect_fits(const acul::vector<SkylineNode> &nodes, u32 node_index, i32 rect_width_value,
+    static bool skyline_rect_fits(const acul::vector<skyline_node> &nodes, u32 node_index, i32 rect_width_value,
                                   i32 rect_height_value, i32 atlas_height, i32 &out_y, i32 &out_wasted_area)
     {
         if (node_index >= nodes.size()) return false;
@@ -498,12 +498,12 @@ namespace umbf
         return true;
     }
 
-    static SkylineCandidate find_skyline_candidate(const amal::irect &atlas_rect,
-                                                   const acul::vector<SkylineNode> &nodes,
-                                                   const amal::irect &source_rect,
-                                                   SkylineHeuristic::enum_type heuristic)
+    static skyline_candidate find_skyline_candidate(const amal::irect &atlas_rect,
+                                                    const acul::vector<skyline_node> &nodes,
+                                                    const amal::irect &source_rect,
+                                                    skyline_heuristic::enum_type heuristic)
     {
-        SkylineCandidate best{};
+        skyline_candidate best{};
         for (u32 i = 0; i < nodes.size(); ++i)
         {
             i32 y = 0;
@@ -511,13 +511,13 @@ namespace umbf
             if (!skyline_rect_fits(nodes, i, source_rect.size.x, source_rect.size.y, atlas_rect.size.y, y, wasted_area))
                 continue;
 
-            SkylineCandidate current{};
+            skyline_candidate current{};
             current.valid = true;
             current.from_waste_map = false;
             current.rect = {nodes[i].x, y, source_rect.size.x, source_rect.size.y};
             current.node_index = i;
 
-            if (heuristic == SkylineHeuristic::bottom_left)
+            if (heuristic == skyline_heuristic::bottom_left)
             {
                 current.score_primary = y + source_rect.size.y;
                 current.score_secondary = nodes[i].x;
@@ -538,16 +538,16 @@ namespace umbf
         return best;
     }
 
-    static SkylineCandidate find_waste_map_candidate(const acul::vector<amal::irect> &free_rects,
-                                                     const amal::irect &source_rect)
+    static skyline_candidate find_waste_map_candidate(const acul::vector<amal::irect> &free_rects,
+                                                      const amal::irect &source_rect)
     {
-        SkylineCandidate best{};
+        skyline_candidate best{};
 
         for (u32 i = 0; i < free_rects.size(); ++i)
         {
             if (source_rect.size.x > free_rects[i].size.x || source_rect.size.y > free_rects[i].size.y) continue;
 
-            SkylineCandidate current{};
+            skyline_candidate current{};
             current.valid = true;
             current.from_waste_map = true;
             current.rect = {amal::get_rect_left(free_rects[i]), amal::get_rect_top(free_rects[i]), source_rect.size.x,
@@ -596,10 +596,10 @@ namespace umbf
         return score;
     }
 
-    static MaxRectsCandidate find_position_best_short_side_fit(const acul::vector<amal::irect> &free_rects,
-                                                               const amal::irect &source_rect, bool allow_flip)
+    static max_rects_candidate find_position_best_short_side_fit(const acul::vector<amal::irect> &free_rects,
+                                                                 const amal::irect &source_rect, bool allow_flip)
     {
-        MaxRectsCandidate best{};
+        max_rects_candidate best{};
         best.score_primary = acul::numeric_limits<i32>::max();
         best.score_secondary = acul::numeric_limits<i32>::max();
 
@@ -664,7 +664,7 @@ namespace umbf
         waste_rects.push_back(rect);
     }
 
-    static void merge_skyline_nodes(acul::vector<SkylineNode> &nodes)
+    static void merge_skyline_nodes(acul::vector<skyline_node> &nodes)
     {
         for (u32 i = 0; i + 1 < nodes.size();)
         {
@@ -678,8 +678,8 @@ namespace umbf
         }
     }
 
-    static void add_skyline_level(acul::vector<SkylineNode> &nodes, acul::vector<amal::irect> &waste_rects,
-                                  const SkylineCandidate &candidate)
+    static void add_skyline_level(acul::vector<skyline_node> &nodes, acul::vector<amal::irect> &waste_rects,
+                                  const skyline_candidate &candidate)
     {
         const auto &rect = candidate.rect;
         const i32 rect_left = amal::get_rect_left(rect);
@@ -723,10 +723,10 @@ namespace umbf
         prune_free_rects(waste_rects);
     }
 
-    static MaxRectsCandidate find_position_best_long_side_fit(const acul::vector<amal::irect> &free_rects,
-                                                              const amal::irect &source_rect, bool allow_flip)
+    static max_rects_candidate find_position_best_long_side_fit(const acul::vector<amal::irect> &free_rects,
+                                                                const amal::irect &source_rect, bool allow_flip)
     {
-        MaxRectsCandidate best{};
+        max_rects_candidate best{};
         best.score_primary = acul::numeric_limits<i32>::max();
         best.score_secondary = acul::numeric_limits<i32>::max();
 
@@ -773,10 +773,10 @@ namespace umbf
         return best;
     }
 
-    static MaxRectsCandidate find_position_best_area_fit(const acul::vector<amal::irect> &free_rects,
-                                                         const amal::irect &source_rect, bool allow_flip)
+    static max_rects_candidate find_position_best_area_fit(const acul::vector<amal::irect> &free_rects,
+                                                           const amal::irect &source_rect, bool allow_flip)
     {
-        MaxRectsCandidate best{};
+        max_rects_candidate best{};
         best.score_primary = acul::numeric_limits<i32>::max();
         best.score_secondary = acul::numeric_limits<i32>::max();
 
@@ -823,10 +823,10 @@ namespace umbf
         return best;
     }
 
-    static MaxRectsCandidate find_position_bottom_left(const acul::vector<amal::irect> &free_rects,
-                                                       const amal::irect &source_rect, bool allow_flip)
+    static max_rects_candidate find_position_bottom_left(const acul::vector<amal::irect> &free_rects,
+                                                         const amal::irect &source_rect, bool allow_flip)
     {
-        MaxRectsCandidate best{};
+        max_rects_candidate best{};
         best.score_primary = acul::numeric_limits<i32>::max();
         best.score_secondary = acul::numeric_limits<i32>::max();
 
@@ -867,12 +867,12 @@ namespace umbf
         return best;
     }
 
-    static MaxRectsCandidate find_position_contact_point(const acul::vector<amal::irect> &free_rects,
-                                                         const acul::vector<amal::irect> &used_rects,
-                                                         const amal::ivec2 &atlas_size, const amal::irect &source_rect,
-                                                         bool allow_flip)
+    static max_rects_candidate find_position_contact_point(const acul::vector<amal::irect> &free_rects,
+                                                           const acul::vector<amal::irect> &used_rects,
+                                                           const amal::ivec2 &atlas_size,
+                                                           const amal::irect &source_rect, bool allow_flip)
     {
-        MaxRectsCandidate best{};
+        max_rects_candidate best{};
         best.score_primary = acul::numeric_limits<i32>::min();
         best.score_secondary = 0;
 
@@ -911,33 +911,33 @@ namespace umbf
         return best;
     }
 
-    static MaxRectsCandidate find_max_rects_candidate(const acul::vector<amal::irect> &free_rects,
-                                                      const acul::vector<amal::irect> &used_rects,
-                                                      const amal::ivec2 &atlas_size, const amal::irect &source_rect,
-                                                      MaxRectsHeuristic::enum_type heuristic, bool allow_flip)
+    static max_rects_candidate find_max_rects_candidate(const acul::vector<amal::irect> &free_rects,
+                                                        const acul::vector<amal::irect> &used_rects,
+                                                        const amal::ivec2 &atlas_size, const amal::irect &source_rect,
+                                                        max_rects_heuristic heuristic, bool allow_flip)
     {
         switch (heuristic)
         {
-            case MaxRectsHeuristic::best_long_side_fit:
+            case max_rects_heuristic::best_long_side_fit:
                 return find_position_best_long_side_fit(free_rects, source_rect, allow_flip);
-            case MaxRectsHeuristic::best_area_fit:
+            case max_rects_heuristic::best_area_fit:
                 return find_position_best_area_fit(free_rects, source_rect, allow_flip);
-            case MaxRectsHeuristic::bottom_left_rule:
+            case max_rects_heuristic::bottom_left_rule:
                 return find_position_bottom_left(free_rects, source_rect, allow_flip);
-            case MaxRectsHeuristic::contact_point_rule:
+            case max_rects_heuristic::contact_point_rule:
                 return find_position_contact_point(free_rects, used_rects, atlas_size, source_rect, allow_flip);
             default:
                 return find_position_best_short_side_fit(free_rects, source_rect, allow_flip);
         }
     }
 
-    static bool is_better_max_rects_candidate(const MaxRectsCandidate &candidate, const MaxRectsCandidate &best,
-                                              MaxRectsHeuristic::enum_type heuristic)
+    static bool is_better_max_rects_candidate(const max_rects_candidate &candidate, const max_rects_candidate &best,
+                                              max_rects_heuristic heuristic)
     {
         if (!candidate.valid) return false;
         if (!best.valid) return true;
 
-        if (heuristic == MaxRectsHeuristic::contact_point_rule)
+        if (heuristic == max_rects_heuristic::contact_point_rule)
         {
             if (candidate.score_primary != best.score_primary) return candidate.score_primary > best.score_primary;
             return candidate.score_secondary < best.score_secondary;
@@ -976,15 +976,13 @@ namespace umbf
         return out;
     }
 
-    static MaxRectsAttemptResult try_pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count,
-                                                    const acul::vector<amal::irect> &input_rects,
-                                                    acul::vector<amal::irect> &output_rects,
-                                                    acul::vector<MaxRectsTransform> *transforms,
-                                                    MaxRectsHeuristic::enum_type heuristic,
-                                                    MaxRectsTransform allowed_transforms, f32 scale, i32 padding)
+    static max_rects_attempt_result
+    try_pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count, const acul::vector<amal::irect> &input_rects,
+                       acul::vector<amal::irect> &output_rects, acul::vector<max_rects_transform> *transforms,
+                       max_rects_heuristic heuristic, max_rects_transform allowed_transforms, f32 scale, i32 padding)
     {
-        MaxRectsAttemptResult result{};
-        const bool allow_flip = allowed_transforms & MaxRectsTransformBits::rotate;
+        max_rects_attempt_result result{};
+        const bool allow_flip = allowed_transforms & max_rects_transform_bits::rotate;
         const bool mark_scale = scale < 1.0f;
         const amal::irect atlas_rect = {{0}, atlas_size};
 
@@ -1003,7 +1001,7 @@ namespace umbf
         if (transforms)
         {
             if (transforms->size() < input_rects.size()) transforms->resize(input_rects.size());
-            for (u32 i = 0; i < input_rects.size(); ++i) (*transforms)[i] = MaxRectsTransformBits::none;
+            for (u32 i = 0; i < input_rects.size(); ++i) (*transforms)[i] = max_rects_transform_bits::none;
         }
 
         acul::vector<u32> remaining_indices;
@@ -1013,7 +1011,7 @@ namespace umbf
 
         while (!remaining_indices.empty())
         {
-            MaxRectsCandidate best_candidate{};
+            max_rects_candidate best_candidate{};
             u32 best_input_index = 0;
             u32 best_remaining_index = 0;
 
@@ -1042,9 +1040,9 @@ namespace umbf
 
             if (!transforms) continue;
 
-            MaxRectsTransform flags = MaxRectsTransformBits::none;
-            if (best_candidate.flipped) flags |= MaxRectsTransformBits::rotate;
-            if (mark_scale) flags |= MaxRectsTransformBits::scale;
+            max_rects_transform flags = max_rects_transform_bits::none;
+            if (best_candidate.flipped) flags |= max_rects_transform_bits::rotate;
+            if (mark_scale) flags |= max_rects_transform_bits::scale;
             (*transforms)[best_input_index] = flags;
         }
 
@@ -1055,11 +1053,11 @@ namespace umbf
         return result;
     }
 
-    static void update_best_max_rects_attempt(u32 locked_count, const MaxRectsAttemptResult &attempt,
+    static void update_best_max_rects_attempt(u32 locked_count, const max_rects_attempt_result &attempt,
                                               const acul::vector<amal::irect> &attempt_rects,
-                                              const acul::vector<MaxRectsTransform> *attempt_transforms,
-                                              MaxRectsPackResult &best_result, acul::vector<amal::irect> &best_rects,
-                                              acul::vector<MaxRectsTransform> &best_transforms, f32 scale)
+                                              const acul::vector<max_rects_transform> *attempt_transforms,
+                                              max_rects_pack_result &best_result, acul::vector<amal::irect> &best_rects,
+                                              acul::vector<max_rects_transform> &best_transforms, f32 scale)
     {
         const u32 attempt_packed_count = locked_count + attempt.packed_count;
         if (attempt_packed_count < best_result.packed_count) return;
@@ -1077,9 +1075,9 @@ namespace umbf
         if (attempt_transforms) best_transforms = *attempt_transforms;
     }
 
-    SkylinePacker::SkylinePacker(const amal::ivec2 &atlas_size, i32 padding) { reset(atlas_size, padding); }
+    skyline_packer::skyline_packer(const amal::ivec2 &atlas_size, i32 padding) { reset(atlas_size, padding); }
 
-    void SkylinePacker::reset(const amal::ivec2 &atlas_size, i32 padding)
+    void skyline_packer::reset(const amal::ivec2 &atlas_size, i32 padding)
     {
         _atlas_size = atlas_size;
         _padding = amal::max(padding, 0);
@@ -1089,7 +1087,7 @@ namespace umbf
         if (atlas_size.x > 0 && atlas_size.y > 0) _skyline_nodes.push_back({0, 0, atlas_size.x});
     }
 
-    bool SkylinePacker::add_locked(const amal::irect &rect)
+    bool skyline_packer::add_locked(const amal::irect &rect)
     {
         if (amal::is_rect_empty(rect)) return false;
         const amal::irect padded_rect = pad_rect(rect, _padding);
@@ -1102,7 +1100,7 @@ namespace umbf
         return true;
     }
 
-    bool SkylinePacker::pack_rect(amal::irect &rect, SkylineHeuristic::enum_type heuristic)
+    bool skyline_packer::pack_rect(amal::irect &rect, skyline_heuristic::enum_type heuristic)
     {
         if (amal::is_rect_empty(rect)) return false;
         const amal::irect source_rect = rect;
@@ -1127,8 +1125,8 @@ namespace umbf
         return true;
     }
 
-    bool SkylinePacker::pack_rects(acul::vector<amal::irect> &rects, u32 locked_count,
-                                   SkylineHeuristic::enum_type heuristic)
+    bool skyline_packer::pack_rects(acul::vector<amal::irect> &rects, u32 locked_count,
+                                    skyline_heuristic::enum_type heuristic)
     {
         reset(_atlas_size);
         for (u32 i = 0; i < locked_count; ++i)
@@ -1138,9 +1136,9 @@ namespace umbf
         return true;
     }
 
-    MaxRectsPacker::MaxRectsPacker(const amal::ivec2 &atlas_size, i32 padding) { reset(atlas_size, padding); }
+    max_rects_packer::max_rects_packer(const amal::ivec2 &atlas_size, i32 padding) { reset(atlas_size, padding); }
 
-    void MaxRectsPacker::reset(const amal::ivec2 &atlas_size, i32 padding)
+    void max_rects_packer::reset(const amal::ivec2 &atlas_size, i32 padding)
     {
         _atlas_size = atlas_size;
         _padding = amal::max(padding, 0);
@@ -1149,7 +1147,7 @@ namespace umbf
         if (atlas_size.x > 0 && atlas_size.y > 0) _free_rects.push_back({{0}, atlas_size});
     }
 
-    bool MaxRectsPacker::add_locked(const amal::irect &rect)
+    bool max_rects_packer::add_locked(const amal::irect &rect)
     {
         if (amal::is_rect_empty(rect)) return false;
         const amal::irect padded_rect = pad_rect(rect, _padding);
@@ -1159,14 +1157,14 @@ namespace umbf
         return true;
     }
 
-    bool MaxRectsPacker::pack_rect(amal::irect &rect, MaxRectsTransform *transform,
-                                   MaxRectsHeuristic::enum_type heuristic, MaxRectsTransform allowed_transforms)
+    bool max_rects_packer::pack_rect(amal::irect &rect, max_rects_transform *transform, max_rects_heuristic heuristic,
+                                     max_rects_transform allowed_transforms)
     {
         if (amal::is_rect_empty(rect)) return false;
         const amal::irect source_rect = rect;
         const amal::irect padded_rect = make_padded_size_rect(rect, _padding);
 
-        const bool allow_flip = allowed_transforms & MaxRectsTransformBits::rotate;
+        const bool allow_flip = allowed_transforms & max_rects_transform_bits::rotate;
         const auto candidate =
             find_max_rects_candidate(_free_rects, _used_rects, _atlas_size, padded_rect, heuristic, allow_flip);
         if (!candidate.valid) return false;
@@ -1178,25 +1176,25 @@ namespace umbf
 
         if (transform)
         {
-            *transform = MaxRectsTransformBits::none;
-            if (candidate.flipped) *transform |= MaxRectsTransformBits::rotate;
+            *transform = max_rects_transform_bits::none;
+            if (candidate.flipped) *transform |= max_rects_transform_bits::rotate;
         }
 
         return true;
     }
 
-    MaxRectsPackResult MaxRectsPacker::pack_rects(acul::vector<amal::irect> &rects, u32 locked_count,
-                                                  acul::vector<MaxRectsTransform> *transforms,
-                                                  MaxRectsHeuristic::enum_type heuristic,
-                                                  MaxRectsTransform allowed_transforms)
+    max_rects_pack_result max_rects_packer::pack_rects(acul::vector<amal::irect> &rects, u32 locked_count,
+                                                       acul::vector<max_rects_transform> *transforms,
+                                                       max_rects_heuristic heuristic,
+                                                       max_rects_transform allowed_transforms)
     {
-        MaxRectsPackResult result{};
+        max_rects_pack_result result{};
         reset(_atlas_size);
 
         if (transforms)
         {
             if (transforms->size() < rects.size()) transforms->resize(rects.size());
-            for (u32 i = 0; i < rects.size(); ++i) (*transforms)[i] = MaxRectsTransformBits::none;
+            for (u32 i = 0; i < rects.size(); ++i) (*transforms)[i] = max_rects_transform_bits::none;
         }
 
         for (u32 i = 0; i < locked_count; ++i)
@@ -1208,7 +1206,7 @@ namespace umbf
 
         for (u32 i = locked_count; i < rects.size(); ++i)
         {
-            MaxRectsTransform transform = MaxRectsTransformBits::none;
+            max_rects_transform transform = max_rects_transform_bits::none;
             if (!pack_rect(rects[i], transforms ? &transform : nullptr, heuristic, allowed_transforms))
             {
                 result.packed_count = i;
@@ -1225,19 +1223,19 @@ namespace umbf
     }
 
     bool pack_skyline(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                      SkylineHeuristic::enum_type heuristic, i32 padding)
+                      skyline_heuristic::enum_type heuristic, i32 padding)
     {
         if (!validate_locked_rects(atlas_size, rects, locked_count)) return false;
-        SkylinePacker packer(atlas_size, padding);
+        skyline_packer packer(atlas_size, padding);
         return packer.pack_rects(rects, locked_count, heuristic);
     }
 
-    MaxRectsPackResult pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count, acul::vector<amal::irect> &rects,
-                                      acul::vector<MaxRectsTransform> *transforms,
-                                      MaxRectsHeuristic::enum_type heuristic, MaxRectsTransform allowed_transforms,
-                                      i32 padding)
+    max_rects_pack_result pack_max_rects(const amal::ivec2 &atlas_size, u32 locked_count,
+                                         acul::vector<amal::irect> &rects,
+                                         acul::vector<max_rects_transform> *transforms, max_rects_heuristic heuristic,
+                                         max_rects_transform allowed_transforms, i32 padding)
     {
-        MaxRectsPackResult result{};
+        max_rects_pack_result result{};
         if (!validate_locked_rects(atlas_size, rects, locked_count))
         {
             result.packed_count = locked_count;
@@ -1245,8 +1243,8 @@ namespace umbf
         }
 
         acul::vector<amal::irect> best_rects = rects;
-        acul::vector<MaxRectsTransform> best_transforms;
-        acul::vector<MaxRectsTransform> attempt_transforms;
+        acul::vector<max_rects_transform> best_transforms;
+        acul::vector<max_rects_transform> attempt_transforms;
         acul::vector<amal::irect> attempt_rects;
 
         const auto first_attempt = try_pack_max_rects(atlas_size, locked_count, rects, attempt_rects,
@@ -1266,7 +1264,7 @@ namespace umbf
                                       transforms ? &attempt_transforms : nullptr, result, best_rects, best_transforms,
                                       1.0f);
 
-        if (!(allowed_transforms & MaxRectsTransformBits::scale))
+        if (!(allowed_transforms & max_rects_transform_bits::scale))
         {
             rects = best_rects;
             if (transforms && !best_transforms.empty()) *transforms = best_transforms;

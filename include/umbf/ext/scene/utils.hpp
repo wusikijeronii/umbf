@@ -2,7 +2,7 @@
 
 #include "scene.hpp"
 
-namespace umbf::mesh
+namespace umbf::scene
 {
-    UMBF_EXPORT void fill_vertex_groups(const mesh::Geometry &geometry, acul::vector<mesh::VertexGroup> &groups);
+    UMBF_EXPORT void fill_vertex_groups(const struct geometry &geometry, acul::vector<vertex_group> &groups);
 }

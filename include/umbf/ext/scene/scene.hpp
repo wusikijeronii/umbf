@@ -18,40 +18,43 @@ namespace umbf
         {
             object_info = 0x7EA13B42,
             mesh = 0xF224B521,
-            scene_objects_list = 0xB7A3EE80,
+            objects_list = 0xB7A3EE80,
         };
     } // namespace sign_block
 
-    struct ObjectInfo : Block
+    namespace scene
     {
-        u64 id = 0u;
-        u64 parent_id = 0u;
-        acul::string name;
 
-        ObjectInfo() = default;
-        ObjectInfo(u64 id, const acul::string &name, u64 parent_id = 0u) : id(id), parent_id(parent_id), name(name) {}
+        struct object_info : block
+        {
+            u64 id = 0u;
+            u64 parent_id = 0u;
+            acul::string name;
 
-        u32 signature() const noexcept override { return sign_block::object_info; }
-    };
+            object_info() = default;
+            object_info(u64 id, const acul::string &name, u64 parent_id = 0u) : id(id), parent_id(parent_id), name(name)
+            {
+            }
 
-    struct ObjectList final : Block
-    {
-        acul::vector<BlockRange> objects;
+            u32 signature() const noexcept override { return sign_block::object_info; }
+        };
 
-        u32 signature() const noexcept override { return sign_block::scene_objects_list; }
-    };
+        struct object_list final : block
+        {
+            acul::vector<block_range> objects;
 
-    namespace mesh
-    {
-        /// Representation of a unique vertex per vertex attributes - Position, UV coordinates, Normals, etc.
+            u32 signature() const noexcept override { return sign_block::objects_list; }
+        };
+
+        /// Representation of a unique vertex per vertex attributes - Position, uv coordinates, Normals, etc.
         /// Indexed structure for rendering purpose
-        struct Vertex
+        struct vertex
         {
             amal::vec3 pos{0.0f, 0.0f, 0.0f};    // Position
-            amal::vec2 uv{0.0f, 0.0f};           // UV
+            amal::vec2 uv{0.0f, 0.0f};           // uv
             amal::vec3 normal{0.0f, 0.0f, 0.0f}; // Normal
 
-            bool operator==(const Vertex &other) const
+            bool operator==(const vertex &other) const
             {
                 return pos == other.pos && uv == other.uv && normal == other.normal;
             }
@@ -61,41 +64,41 @@ namespace umbf
          * @brief Represents a reference to a vertex within a group. The group index refers to a vertex group,
          * and the vertex index refers to a specific vertex within that group.
          */
-        struct VertexRef
+        struct vertex_ref
         {
             u32 group;  ///< Index of the vertex group.
             u32 vertex; ///< Index of the specific vertex within the entire vertex buffer
         };
 
-        // Represents a group of vertices. Help structure. Not used directly in the UMBF Mesh.
-        struct VertexGroup
+        // Represents a group of vertices. Help structure. Not used directly in the umbf Mesh.
+        struct vertex_group
         {
             acul::vector<u32> vertices; ///< List of indices pointing to vertices in this group.
             acul::vector<u32> faces;    ///< List of indices of faces that reference these vertices.
         };
 
         // Represents a polygon face.
-        struct Face
+        struct face
         {
-            acul::vector<VertexRef> vertices; ///< List of vertex references that define the face.
-            amal::vec3 normal;                ///< The normal vector of the face
-            u32 first_vertex;                 ///< Starting index in the index buffer for this face.
-            u32 count;                        ///< Number of indices that define this face.
+            acul::vector<vertex_ref> vertices; ///< List of vertex references that define the face.
+            amal::vec3 normal;                 ///< The normal vector of the face
+            u32 first_vertex;                  ///< Starting index in the index buffer for this face.
+            u32 count;                         ///< Number of indices that define this face.
         };
 
-        using AABB = acul::minmax<amal::vec3>;
+        using aabb = acul::minmax<amal::vec3>;
 
         // Represents a 3D mesh geometry.
-        struct Geometry
+        struct geometry
         {
-            acul::vector<Vertex> vertices; ///< Array containing all vertices of the model.
+            acul::vector<vertex> vertices; ///< Array containing all vertices of the model.
             u32 group_count;               ///< Size of the vertex group array.
-            acul::vector<Face> faces;      ///< Array of faces that make up the model.
+            acul::vector<face> faces;      ///< Array of faces that make up the model.
             acul::vector<u32> indices;     ///< Array of indices for rendering the model.
-            AABB aabb;                     ///< Axis-aligned bounding box that encloses the model.
+            aabb bounds;                   ///< Axis-aligned bounding box that encloses the model.
         };
 
-        struct Transform
+        struct transform
         {
             amal::vec3 position = {0.0f, 0.0f, 0.0f};
             amal::vec3 rotation = {0.0f, 0.0f, 0.0f};
@@ -104,31 +107,31 @@ namespace umbf
         };
 
         // Represents a block of mesh data.
-        struct Mesh : Block
+        struct mesh : block
         {
-            Geometry geometry;   ///< The 3D geometry data contained.
-            Transform transform; ///< Transformation information.
+            struct geometry geometry;   ///< The 3D geometry data contained.
+            struct transform transform; ///< Transformation information.
 
             u32 signature() const noexcept override { return sign_block::mesh; }
         };
-    } // namespace mesh
+    } // namespace scene
 
     namespace registry
     {
-        extern UMBF_EXPORT const BlockStream object_info;
-        extern UMBF_EXPORT const BlockStream mesh;
-        extern UMBF_EXPORT const BlockStream object_list;
+        extern UMBF_EXPORT const block_stream object_info;
+        extern UMBF_EXPORT const block_stream mesh;
+        extern UMBF_EXPORT const block_stream object_list;
     } // namespace registry
 
-    UMBF_EXPORT void insert_scene_streams(registry::HashResolver &resolver);
+    UMBF_EXPORT void insert_scene_streams(registry::hashmap_resolver &resolver);
 } // namespace umbf
 
 namespace std
 {
     template <>
-    struct hash<umbf::mesh::Vertex>
+    struct hash<umbf::scene::vertex>
     {
-        size_t operator()(const umbf::mesh::Vertex &vertex) const
+        size_t operator()(const umbf::scene::vertex &vertex) const
         {
             size_t seed = 0;
             acul::hash_combine(seed, vertex.pos);
@@ -141,11 +144,11 @@ namespace std
 
 namespace acul
 {
-    inline size_t memory_usage_of(memory_usage_tag, const umbf::mesh::Face &value)
+    inline size_t memory_usage_of(memory_usage_tag, const umbf::scene::face &value)
     {
         return sizeof(value) + get_memory_usage(value.vertices) - sizeof(value.vertices);
     }
-    inline size_t memory_usage_of(memory_usage_tag, const umbf::mesh::Geometry &value)
+    inline size_t memory_usage_of(memory_usage_tag, const umbf::scene::geometry &value)
     {
         return sizeof(value) + get_memory_usage(value.vertices, value.faces, value.indices) - sizeof(value.vertices) -
                sizeof(value.faces) - sizeof(value.indices);
