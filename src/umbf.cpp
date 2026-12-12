@@ -5,8 +5,7 @@
 #include <acul/algorithm.hpp>
 #include <acul/exception/exception.hpp>
 #include <acul/io/fs/file.hpp>
-#include <acul/io/fs/path.hpp>
-#include <acul/io/stdio.hpp>
+#include <acul/io/fs/cstdio.hpp>
 #include <acul/log.hpp>
 #include <acul/memory/shared_ptr.hpp>
 #include <acul/memory/unique_ptr.hpp>
@@ -152,10 +151,10 @@ namespace umbf
 
     static bool write_layout(write_descriptor &wd, u64 table_size, u64 payload_size, i64 restore)
     {
-        if (!wd.fd || acul::fs::fseek(wd.fd, wd.file_offset + sizeof(header), SEEK_SET) != 0) return false;
+        if (!wd.fd || acul::fseek(wd.fd, wd.file_offset + sizeof(header), SEEK_SET) != 0) return false;
         acul::bin_stream layout;
         layout.write(table_size).write(payload_size);
-        return write_bytes(wd.fd, layout.data(), layout.size()) && acul::fs::fseek(wd.fd, restore, SEEK_SET) == 0;
+        return write_bytes(wd.fd, layout.data(), layout.size()) && acul::fseek(wd.fd, restore, SEEK_SET) == 0;
     }
 
     static bool finalize_segment(write_descriptor &wd)
@@ -177,7 +176,7 @@ namespace umbf
         segment.offset = wd.active_segment_offset - wd.payload_offset;
         if (segment.signature == UMBF_SEGMENT_RAW)
         {
-            const i64 end = acul::fs::ftell(fd);
+            const i64 end = acul::ftell(fd);
             if (end < 0 || static_cast<u64>(end) < wd.active_segment_offset) return false;
             segment.size = static_cast<u64>(end) - wd.active_segment_offset;
         }
@@ -202,12 +201,7 @@ namespace umbf
 
     static FILE *open_write_file(const acul::string &path, bool readback)
     {
-#ifdef _WIN32
-        const auto wide_path = acul::utf8_to_utf16(path);
-        return _wfopen(reinterpret_cast<const wchar_t *>(wide_path.c_str()), readback ? L"wb+" : L"wb");
-#else
         return acul::fopen(path.c_str(), readback ? "wb+" : "wb");
-#endif
     }
 
     static acul::op_result initialize_write_descriptor(FILE *fd, const acul::path &path, const header &header,
@@ -266,12 +260,7 @@ namespace umbf
             return acul::make_op_error(ACUL_OP_READ_ERROR);
         const u64 payload_size = existing.payload_size;
         close_read_descriptor(existing);
-#ifdef _WIN32
-        const auto wide_path = acul::utf8_to_utf16(path.str());
-        FILE *fd = _wfopen(reinterpret_cast<const wchar_t *>(wide_path.c_str()), L"rb+");
-#else
         FILE *fd = acul::fopen(path.str().c_str(), "rb+");
-#endif
         if (!fd) return acul::make_op_error(ACUL_OP_WRITE_ERROR);
         wd.fd = fd;
         wd.path = path;
@@ -284,7 +273,7 @@ namespace umbf
         wd.file_size = sizeof(header) + detail::layout_header_size + payload_size;
         wd.compression = compression;
         wd.external_table = true;
-        if (acul::fs::fseek(fd, wd.payload_offset + payload_size, SEEK_SET) != 0)
+        if (acul::fseek(fd, wd.payload_offset + payload_size, SEEK_SET) != 0)
         {
             close_write_descriptor(wd);
             return acul::make_op_error(ACUL_OP_SEEK_ERROR);
@@ -297,7 +286,7 @@ namespace umbf
         if (wd.finalized || (wd.external_table && wd.has_active_segment) || !finalize_segment(wd)) return nullptr;
         FILE *fd = wd.fd;
         if (!fd) return nullptr;
-        const i64 offset = acul::fs::ftell(fd);
+        const i64 offset = acul::ftell(fd);
         if (offset < 0) return nullptr;
         wd.active_segment = {signature, 0u, 0u};
         wd.active_segment_offset = static_cast<u64>(offset);
@@ -383,7 +372,7 @@ namespace umbf
         FILE *fd = wd.fd;
         FILE *nested_fd = nested.fd;
         if (!fd || !nested_fd || !write_bytes(fd, header.data(), header.size()) ||
-            acul::fs::fseek(nested_fd, nested.file_offset, SEEK_SET) != 0)
+            acul::fseek(nested_fd, nested.file_offset, SEEK_SET) != 0)
             throw acul::runtime_error("failed to write nested umbf header");
         segment->checksum = acul::crc32(segment->checksum, header.data(), header.size());
         char buffer[64 * 1024];
@@ -406,7 +395,7 @@ namespace umbf
         if (!finalize_segment(wd) || wd.file->sg_table.empty()) return acul::make_op_error(ACUL_OP_WRITE_ERROR);
         segment = wd.file->sg_table.back();
         wd.file->sg_table.clear();
-        const i64 end = acul::fs::ftell(wd.fd);
+        const i64 end = acul::ftell(wd.fd);
         if (end < 0 || static_cast<u64>(end) < wd.payload_offset) return acul::make_op_error(ACUL_OP_SEEK_ERROR);
         wd.payload_size = static_cast<u64>(end) - wd.payload_offset;
         wd.file_size = sizeof(header) + detail::layout_header_size + wd.payload_size;
@@ -424,7 +413,7 @@ namespace umbf
         if (!finalize_segment(wd)) return false;
         if (wd.external_table)
         {
-            const i64 end = acul::fs::ftell(fd);
+            const i64 end = acul::ftell(fd);
             if (end < 0 || static_cast<u64>(end) < wd.payload_offset) return false;
             wd.payload_size = static_cast<u64>(end) - wd.payload_offset;
             wd.table_size = 0u;
@@ -434,12 +423,12 @@ namespace umbf
             wd.finalized = true;
             return true;
         }
-        const i64 table_position = acul::fs::ftell(fd);
+        const i64 table_position = acul::ftell(fd);
         if (table_position < 0 || static_cast<u64>(table_position) < wd.payload_offset) return false;
         acul::bin_stream table;
         write_segment_table(table, *wd.file);
         if (!write_bytes(fd, table.data(), table.size())) return false;
-        const i64 end = acul::fs::ftell(fd);
+        const i64 end = acul::ftell(fd);
         if (end < 0) return false;
         wd.file_size = static_cast<u64>(end) - wd.file_offset;
         wd.payload_size = static_cast<u64>(table_position) - wd.payload_offset;
@@ -456,7 +445,7 @@ namespace umbf
         if (!finalize_file(wd)) return false;
         if (wd.file_offset == sizeof(u32) && wd.path.str() == acul::path(path).str()) return true;
         FILE *fd = wd.fd;
-        if (!fd || acul::fs::fseek(fd, wd.file_offset, SEEK_SET) != 0) return false;
+        if (!fd || acul::fseek(fd, wd.file_offset, SEEK_SET) != 0) return false;
         FILE *output = open_write_file(path, false);
         if (!output) return false;
         const u32 magic = UMBF_MAGIC;
@@ -881,7 +870,7 @@ namespace umbf
                 acul::format("Failed to list files. Error code: 0x%016" PRIx64, static_cast<u64>(lr)));
         for (const auto &entry : files)
         {
-            if (acul::fs::get_extension(entry) == ".umlib")
+            if (acul::get_extension(entry) == ".umlib")
             {
                 try
                 {
