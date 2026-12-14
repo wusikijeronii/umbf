@@ -10,6 +10,7 @@
 #include <acul/memory/unique_ptr.hpp>
 #include <acul/op_result.hpp>
 #include <acul/scalars.hpp>
+#include <acul/span.hpp>
 #include <acul/string/utils.hpp>
 #include <amal/bin_stream.hpp>
 #include <amal/rect.hpp>
@@ -260,8 +261,10 @@ namespace umbf
                                                        read_descriptor &rd, u32 type_sign = 0u);
 
     /**
-     * Single-pass iterator over the global block order. segment boundaries are handled internally and remain a
-     * physical storage detail. A payload_view remains valid until the iterator moves to another segment.
+     * Single-pass iterator over all blocks or a supplied range of segments.
+     * The descriptor and range must outlive iteration. A single segment is consumed immediately.
+     * Global traversal logs and skips unreadable segments. Explicit ranges report the first error.
+     * A payload_view remains valid until the iterator leaves its segment.
      */
     class block_iterator
     {
@@ -274,8 +277,12 @@ namespace umbf
 
         block_iterator() = default;
         UMBF_EXPORT explicit block_iterator(const read_descriptor &rd, u64 first_block = 0u);
+        UMBF_EXPORT block_iterator(const read_descriptor &rd, const segment &sg);
+        UMBF_EXPORT block_iterator(const read_descriptor &rd, acul::span<const segment> segments);
 
         UMBF_EXPORT acul::op_result reset(const read_descriptor &rd, u64 first_block = 0u);
+        UMBF_EXPORT acul::op_result reset(const read_descriptor &rd, const segment &sg);
+        UMBF_EXPORT acul::op_result reset(const read_descriptor &rd, acul::span<const segment> segments);
         UMBF_EXPORT reference operator*() const noexcept;
         UMBF_EXPORT pointer operator->() const noexcept;
         UMBF_EXPORT block_iterator &operator++();
@@ -293,12 +300,20 @@ namespace umbf
         friend UMBF_EXPORT acul::op_result create_read_descriptor(const read_descriptor &, const block_iterator &,
                                                                   read_descriptor &, u32);
 
-        UMBF_EXPORT acul::op_result load_segment();
+        enum class error_policy
+        {
+            stop,
+            skip
+        };
+        bool advance_segment();
         UMBF_EXPORT bool prepare_current();
         UMBF_EXPORT void set_end() noexcept;
 
         const read_descriptor *_source = nullptr;
-        u32 _segment_index = 0u;
+        acul::span<const segment> _remaining{};
+        error_policy _errors = error_policy::stop;
+        u32 _next_index = 0u;
+        segment _segment{};
         u32 _block_index = 0u;
         acul::shared_ptr<acul::bin_stream> _stream;
         payload_view _current;

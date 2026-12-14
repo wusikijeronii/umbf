@@ -555,10 +555,9 @@ namespace umbf
     acul::op_result create_read_descriptor(const read_descriptor &parent, const block_iterator &block,
                                            read_descriptor &view, u32 type_sign)
     {
-        if (&parent == &view || block._source != &parent || !block._current || !parent.file || !parent.mapping ||
-            block._segment_index >= parent.file->sg_table.size())
+        if (&parent == &view || block._source != &parent || !block._current || !parent.file || !parent.mapping)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
-        const auto &segment = parent.file->sg_table[block._segment_index];
+        const auto &segment = block._segment;
         if (segment.signature != UMBF_SEGMENT_RAW || block._payload_begin > segment.size ||
             block._current.size > segment.size - block._payload_begin ||
             (type_sign && block._current.signature != type_sign))
@@ -674,6 +673,29 @@ namespace umbf
 
     block_iterator::block_iterator(const read_descriptor &rd, u64 first_block) { reset(rd, first_block); }
 
+    block_iterator::block_iterator(const read_descriptor &rd, const segment &sg) { reset(rd, sg); }
+
+    block_iterator::block_iterator(const read_descriptor &rd, acul::span<const segment> segments)
+    {
+        reset(rd, segments);
+    }
+
+    acul::op_result block_iterator::reset(const read_descriptor &rd, const segment &sg)
+    {
+        return reset(rd, acul::span<const segment>{&sg, 1});
+    }
+
+    acul::op_result block_iterator::reset(const read_descriptor &rd, acul::span<const segment> segments)
+    {
+        set_end();
+        _source = &rd;
+        _remaining = segments;
+        _errors = error_policy::stop;
+        _result = acul::make_op_success();
+        if (advance_segment()) prepare_current();
+        return _result;
+    }
+
     acul::op_result block_iterator::reset(const read_descriptor &rd, u64 first_block)
     {
         set_end();
@@ -686,34 +708,20 @@ namespace umbf
         _source = &rd;
 
         u32 local_block = 0u;
-        if (!locate_block(*rd.file, first_block, _segment_index, local_block))
+        if (!locate_block(*rd.file, first_block, _next_index, local_block))
         {
             u64 count = 0u;
             for (const auto &segment : rd.file->sg_table) count += segment.block_count;
-            if (first_block != count)
-            {
-                _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
-                set_end();
-                return _result;
-            }
-            _segment_index = static_cast<u32>(rd.file->sg_table.size());
-            return _result;
-        }
-        const u32 requested_segment = _segment_index;
-        _result = load_segment();
-        if (!_source) return _result;
-        if (_segment_index != requested_segment) local_block = 0;
-        if (!_result.success())
-        {
+            if (first_block != count) _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
             set_end();
             return _result;
         }
-        if (!prepare_current())
-        {
-            _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
-            set_end();
-            return _result;
-        }
+        const auto &table = rd.file->sg_table;
+        _remaining = {table.data() + _next_index, table.size() - _next_index};
+        _errors = error_policy::skip;
+        const u32 requested_segment = _next_index;
+        if (!advance_segment() || !prepare_current()) return _result;
+        if (_next_index - 1 != requested_segment) local_block = 0;
         for (u32 index = 0u; index < local_block; ++index)
         {
             ++(*this);
@@ -726,39 +734,49 @@ namespace umbf
         return _result;
     }
 
-    acul::op_result block_iterator::load_segment()
+    bool block_iterator::advance_segment()
     {
-        if (!_source || !_source->file || _segment_index >= _source->file->sg_table.size())
-            return acul::make_op_error(ACUL_OP_OUT_OF_BOUNDS);
-        const auto &segments = _source->file->sg_table;
-        while (_segment_index < segments.size())
+        while (!_remaining.empty())
         {
+            const auto &sg = _remaining.front();
+            _remaining = _remaining.size() == 1 ? acul::span<const segment>{} : _remaining.subspan(1);
+            const auto index = _next_index++;
             acul::vector<char> data;
-            const auto result = read_segment(*_source, _segment_index, data);
+            const auto result = read_segment(*_source, sg, data);
             if (!result.success())
-                detail::log_segment_error(_segment_index, segments[_segment_index].signature, result);
-            else if (segments[_segment_index].block_count)
             {
-                _stream = acul::make_shared<acul::bin_stream>(acul::move(data));
-                _block_index = 0;
-                return acul::make_op_success();
+                if (_errors == error_policy::stop)
+                {
+                    _result = result;
+                    break;
+                }
+                detail::log_segment_error(index, sg.signature, result);
+                continue;
             }
-            ++_segment_index;
+            if (!sg.block_count) continue;
+            _segment = sg;
+            _block_index = 0;
+            _stream = acul::make_shared<acul::bin_stream>(acul::move(data));
+            return true;
         }
         set_end();
-        return acul::make_op_success();
+        return false;
     }
 
     bool block_iterator::prepare_current()
     {
         _current = {};
-        return _stream && detail::next_block(*_stream, _current, _payload_begin, _payload_end);
+        if (_stream && detail::next_block(*_stream, _current, _payload_begin, _payload_end)) return true;
+        _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
+        set_end();
+        return false;
     }
 
     void block_iterator::set_end() noexcept
     {
         _source = nullptr;
-        _segment_index = 0u;
+        _remaining = {};
+        _next_index = 0u;
         _block_index = 0u;
         _stream.reset();
         _current = {};
@@ -776,29 +794,8 @@ namespace umbf
         _stream->pos(_payload_end);
         ++_block_index;
 
-        const auto &segments = _source->file->sg_table;
-        while (_segment_index < segments.size() && _block_index >= segments[_segment_index].block_count)
-        {
-            ++_segment_index;
-            if (_segment_index >= segments.size())
-            {
-                set_end();
-                return *this;
-            }
-            _result = load_segment();
-            if (!_source) return *this;
-            if (!_result.success())
-            {
-                set_end();
-                return *this;
-            }
-        }
-
-        if (!prepare_current())
-        {
-            _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
-            set_end();
-        }
+        if (_block_index >= _segment.block_count && !advance_segment()) return *this;
+        prepare_current();
         return *this;
     }
 
@@ -812,7 +809,9 @@ namespace umbf
     bool block_iterator::operator==(const block_iterator &other) const noexcept
     {
         if (!_current || !other._current) return !_current && !other._current;
-        return _source == other._source && _segment_index == other._segment_index && _block_index == other._block_index;
+        return _source == other._source && _segment.offset == other._segment.offset &&
+               _block_index == other._block_index && _remaining.size() == other._remaining.size() &&
+               _remaining.data() == other._remaining.data();
     }
 
     bool block_iterator::read(u32 expected_signature, block *&block) const
