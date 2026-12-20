@@ -30,6 +30,17 @@ namespace umbf::registry
                 throw acul::runtime_error("Invalid water wave frequency");
         }
 
+        void validate_fresnel(const struct material &m)
+        {
+            if (!(m.ior >= 1 && std::isfinite(m.ior)) || m.complex_ior > 1)
+                throw acul::runtime_error("Invalid PBR IOR");
+            for (float v : {m.specular_weight, m.specular_color.x, m.specular_color.y, m.specular_color.z,
+                            m.metallic_edge_tint.x, m.metallic_edge_tint.y, m.metallic_edge_tint.z})
+                if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid PBR Fresnel weight or tint");
+            for (float v : {m.eta.x, m.eta.y, m.eta.z, m.kappa.x, m.kappa.y, m.kappa.z})
+                if (!(v >= 0 && std::isfinite(v))) throw acul::runtime_error("Invalid PBR complex IOR");
+        }
+
         void write_material(acul::bin_stream &stream, struct block *block)
         {
             const auto &m = *static_cast<const struct material *>(block);
@@ -37,12 +48,15 @@ namespace umbf::registry
             validate_coat(m);
             validate_sheen(m);
             validate_water(m);
-            stream.write(m.albedo).write(u8{5});
+            validate_fresnel(m);
+            stream.write(m.albedo).write(u8{6});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
                 .write(m.alpha_mode).write(m.opacity).write(m.alpha_cutoff).write(m.coat_weight).write(m.coat_roughness)
                 .write(m.sheen_color).write(m.sheen_roughness).write(m.water_frequency);
+            stream.write(m.ior).write(m.specular_weight).write(m.specular_color).write(m.metallic_edge_tint)
+                .write(m.complex_ior).write(m.eta).write(m.kappa);
         }
 
         block *read_material(acul::bin_stream &stream)
@@ -54,7 +68,7 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 5) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 6) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
@@ -77,6 +91,12 @@ namespace umbf::registry
                 {
                     stream.read(m->water_frequency);
                     validate_water(*m);
+                }
+                if (version >= 6)
+                {
+                    stream.read(m->ior).read(m->specular_weight).read(m->specular_color).read(m->metallic_edge_tint)
+                        .read(m->complex_ior).read(m->eta).read(m->kappa);
+                    validate_fresnel(*m);
                 }
             }
             else if (m->albedo.textured)

@@ -54,6 +54,24 @@ int main()
     material.sheen_color = {0.1f, 0.4f, 0.9f};
     material.sheen_roughness = 0.64f;
     material.water_frequency = 2.4f;
+    acul::bin_stream v5;
+    v5.write(material.albedo).write(u8{5}).write(material.metallic).write(material.roughness)
+      .write(material.normal_scale).write(material.occlusion_strength).write(material.emission)
+      .write(material.metallic_roughness_texture).write(material.normal_texture)
+      .write(material.emission_texture).write(material.occlusion_texture).write(material.alpha_mode)
+      .write(material.opacity).write(material.alpha_cutoff).write(material.coat_weight).write(material.coat_roughness)
+      .write(material.sheen_color).write(material.sheen_roughness).write(material.water_frequency);
+    auto water = read(v5);
+    if (water->water_frequency != material.water_frequency || water->ior != 1.5f || water->specular_weight != 1 ||
+        water->specular_color != amal::vec3{1} || water->metallic_edge_tint != amal::vec3{1} || water->complex_ior)
+        return 14;
+    material.ior = 2.4f;
+    material.specular_weight = 0.6f;
+    material.specular_color = {1, 0.8f, 0.6f};
+    material.metallic_edge_tint = {0.5f, 1, 0.9f};
+    material.complex_ior = 1;
+    material.eta = {0.2f, 0.4f, 1};
+    material.kappa = {3, 2, 1};
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -68,6 +86,18 @@ int main()
     if (loaded->coat_weight != material.coat_weight || loaded->coat_roughness != material.coat_roughness) return 8;
     if (loaded->sheen_color != material.sheen_color || loaded->sheen_roughness != material.sheen_roughness || old->sheen_color != amal::vec3{0}) return 9;
     if (loaded->water_frequency != material.water_frequency || old->water_frequency != 0.f) return 10;
+    if (loaded->ior != material.ior || loaded->specular_weight != material.specular_weight ||
+        loaded->specular_color != material.specular_color || loaded->metallic_edge_tint != material.metallic_edge_tint ||
+        loaded->complex_ior != 1 || loaded->eta != material.eta || loaded->kappa != material.kappa) return 11;
+    if (previous->ior != 1.5f || previous->specular_weight != 1 || previous->complex_ior != 0) return 12;
+    material.kappa.y = -1;
+    try
+    {
+        acul::bin_stream invalid;
+        umbf::registry::material.write(invalid, &material);
+        return 13;
+    }
+    catch (const std::exception &) {}
     current.pos(0);
     current.size(current.size() - 1);
     try { read(current); }

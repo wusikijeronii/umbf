@@ -57,6 +57,14 @@ namespace umbf
         f32 sheen_roughness = 0.5f;
         // Positive values enable a deep water surface, with one base wavelength per UV period.
         f32 water_frequency = 0.0f;
+        f32 ior = 1.5f;
+        f32 specular_weight = 1.0f;
+        amal::vec3 specular_color{1};
+        amal::vec3 metallic_edge_tint{1};
+        // Complex IOR replaces the metal base color and edge tint, retaining metallic coverage.
+        u8 complex_ior = 0;
+        amal::vec3 eta{1};
+        amal::vec3 kappa{0};
 
         u32 signature() const noexcept override { return sign_block::material; }
     };
