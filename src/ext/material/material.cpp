@@ -8,7 +8,8 @@ namespace umbf::registry
         void validate_coverage(const struct material &m)
         {
             if ((m.alpha_mode != alpha_mode::opaque && m.alpha_mode != alpha_mode::mask) ||
-                !(m.opacity >= 0.0f && m.opacity <= 1.0f && m.alpha_cutoff >= 0.0f && m.alpha_cutoff <= 1.0f))
+                !(m.transmission >= 0 && m.transmission <= 1 && m.opacity >= 0.0f && m.opacity <= 1.0f &&
+                  m.alpha_cutoff >= 0.0f && m.alpha_cutoff <= 1.0f))
                 throw acul::runtime_error("Invalid PBR material coverage");
         }
 
@@ -58,7 +59,7 @@ namespace umbf::registry
             validate_water(m);
             validate_fresnel(m);
             validate_subsurface(m);
-            stream.write(m.albedo).write(u8{7});
+            stream.write(m.albedo).write(u8{8});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
@@ -66,7 +67,7 @@ namespace umbf::registry
                 .write(m.sheen_color).write(m.sheen_roughness).write(m.water_frequency);
             stream.write(m.ior).write(m.specular_weight).write(m.specular_color).write(m.metallic_edge_tint)
                 .write(m.complex_ior).write(m.eta).write(m.kappa);
-            stream.write(m.subsurface_weight).write(m.subsurface_scale_mm).write(m.subsurface_radius);
+            stream.write(m.subsurface_weight).write(m.subsurface_scale_mm).write(m.subsurface_radius).write(m.transmission);
         }
 
         block *read_material(acul::bin_stream &stream)
@@ -78,14 +79,13 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 7) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 8) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
                 if (version >= 2)
                 {
                     stream.read(m->alpha_mode).read(m->opacity).read(m->alpha_cutoff);
-                    validate_coverage(*m);
                 }
                 if (version >= 3)
                 {
@@ -113,6 +113,8 @@ namespace umbf::registry
                     stream.read(m->subsurface_weight).read(m->subsurface_scale_mm).read(m->subsurface_radius);
                     validate_subsurface(*m);
                 }
+                if (version >= 8) stream.read(m->transmission);
+                validate_coverage(*m);
             }
             else if (m->albedo.textured)
                 m->albedo.rgb = amal::vec3{1.0f}; // Legacy textured shaders used the sampled color directly.

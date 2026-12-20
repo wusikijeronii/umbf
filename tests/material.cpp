@@ -87,6 +87,7 @@ int main()
     material.subsurface_weight = 0.8f;
     material.subsurface_scale_mm = 12;
     material.subsurface_radius = {1, 0.6f, 0.25f};
+    material.transmission = 0.625f;
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -108,6 +109,16 @@ int main()
     if (loaded->subsurface_weight != material.subsurface_weight ||
         loaded->subsurface_scale_mm != material.subsurface_scale_mm ||
         loaded->subsurface_radius != material.subsurface_radius || previous->subsurface_weight != 0) return 17;
+    if (loaded->transmission != material.transmission || previous->transmission != 0) return 18;
+    material.transmission = 1.1f;
+    try
+    {
+        acul::bin_stream invalid;
+        umbf::registry::material.write(invalid, &material);
+        return 19;
+    }
+    catch (const std::exception &) {}
+    material.transmission = 0;
     material.subsurface_weight = 2;
     try
     {
