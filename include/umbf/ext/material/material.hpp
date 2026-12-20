@@ -65,6 +65,9 @@ namespace umbf
         u8 complex_ior = 0;
         amal::vec3 eta{1};
         amal::vec3 kappa{0};
+        float subsurface_weight = 0;
+        float subsurface_scale_mm = 1;
+        amal::vec3 subsurface_radius{1, 0.4f, 0.2f};
 
         u32 signature() const noexcept override { return sign_block::material; }
     };

@@ -72,6 +72,21 @@ int main()
     material.complex_ior = 1;
     material.eta = {0.2f, 0.4f, 1};
     material.kappa = {3, 2, 1};
+    acul::bin_stream v6;
+    v6.write(material.albedo).write(u8{6}).write(material.metallic).write(material.roughness)
+      .write(material.normal_scale).write(material.occlusion_strength).write(material.emission)
+      .write(material.metallic_roughness_texture).write(material.normal_texture)
+      .write(material.emission_texture).write(material.occlusion_texture).write(material.alpha_mode)
+      .write(material.opacity).write(material.alpha_cutoff).write(material.coat_weight).write(material.coat_roughness)
+      .write(material.sheen_color).write(material.sheen_roughness).write(material.water_frequency);
+    v6.write(material.ior).write(material.specular_weight).write(material.specular_color)
+      .write(material.metallic_edge_tint).write(material.complex_ior).write(material.eta).write(material.kappa);
+    auto conductor = read(v6);
+    if (conductor->kappa != material.kappa || conductor->subsurface_weight != 0) return 16;
+
+    material.subsurface_weight = 0.8f;
+    material.subsurface_scale_mm = 12;
+    material.subsurface_radius = {1, 0.6f, 0.25f};
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
@@ -90,6 +105,18 @@ int main()
         loaded->specular_color != material.specular_color || loaded->metallic_edge_tint != material.metallic_edge_tint ||
         loaded->complex_ior != 1 || loaded->eta != material.eta || loaded->kappa != material.kappa) return 11;
     if (previous->ior != 1.5f || previous->specular_weight != 1 || previous->complex_ior != 0) return 12;
+    if (loaded->subsurface_weight != material.subsurface_weight ||
+        loaded->subsurface_scale_mm != material.subsurface_scale_mm ||
+        loaded->subsurface_radius != material.subsurface_radius || previous->subsurface_weight != 0) return 17;
+    material.subsurface_weight = 2;
+    try
+    {
+        acul::bin_stream invalid;
+        umbf::registry::material.write(invalid, &material);
+        return 15;
+    }
+    catch (const std::exception &) {}
+    material.subsurface_weight = 0;
     material.kappa.y = -1;
     try
     {

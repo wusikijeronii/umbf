@@ -41,6 +41,14 @@ namespace umbf::registry
                 if (!(v >= 0 && std::isfinite(v))) throw acul::runtime_error("Invalid PBR complex IOR");
         }
 
+        void validate_subsurface(const struct material &m)
+        {
+            if (!(m.subsurface_scale_mm >= 0 && std::isfinite(m.subsurface_scale_mm)))
+                throw acul::runtime_error("Invalid subsurface scale");
+            for (float v : {m.subsurface_weight, m.subsurface_radius.x, m.subsurface_radius.y, m.subsurface_radius.z})
+                if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid subsurface weight or radius");
+        }
+
         void write_material(acul::bin_stream &stream, struct block *block)
         {
             const auto &m = *static_cast<const struct material *>(block);
@@ -49,7 +57,8 @@ namespace umbf::registry
             validate_sheen(m);
             validate_water(m);
             validate_fresnel(m);
-            stream.write(m.albedo).write(u8{6});
+            validate_subsurface(m);
+            stream.write(m.albedo).write(u8{7});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
@@ -57,6 +66,7 @@ namespace umbf::registry
                 .write(m.sheen_color).write(m.sheen_roughness).write(m.water_frequency);
             stream.write(m.ior).write(m.specular_weight).write(m.specular_color).write(m.metallic_edge_tint)
                 .write(m.complex_ior).write(m.eta).write(m.kappa);
+            stream.write(m.subsurface_weight).write(m.subsurface_scale_mm).write(m.subsurface_radius);
         }
 
         block *read_material(acul::bin_stream &stream)
@@ -68,7 +78,7 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 6) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 7) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
@@ -97,6 +107,11 @@ namespace umbf::registry
                     stream.read(m->ior).read(m->specular_weight).read(m->specular_color).read(m->metallic_edge_tint)
                         .read(m->complex_ior).read(m->eta).read(m->kappa);
                     validate_fresnel(*m);
+                }
+                if (version >= 7)
+                {
+                    stream.read(m->subsurface_weight).read(m->subsurface_scale_mm).read(m->subsurface_radius);
+                    validate_subsurface(*m);
                 }
             }
             else if (m->albedo.textured)
