@@ -19,6 +19,8 @@
 #define UMBF_MAGIC     0xCA9FB393
 #define UMBF_VENDOR_ID 0xBC037D
 
+#define UMBF_READ_FLAG_BIT_NATIVE_BLOCKS 0x00000001u
+
 #define UMBF_SEGMENT_RAW              0u
 #define UMBF_SEGMENT_COMPRESSED       0x4454535Au
 #define UMBF_SEGMENT_COMPRESSED_IMAGE 0x474D495Au
@@ -103,6 +105,15 @@ namespace umbf
         u64 first_block = 0u;
         u32 block_count = 0u;
     };
+
+    inline block_range append_blocks(block_list &dst, block_list &src)
+    {
+        ACUL_REQUIRE(&dst != &src && src.size() <= UINT32_MAX);
+        const block_range range{dst.size(), static_cast<u32>(src.size())};
+        for (auto &value : src) dst.push_back(acul::move(value));
+        src.clear();
+        return range;
+    }
 
     struct resource_range
     {
@@ -214,7 +225,10 @@ namespace umbf
 
     struct read_descriptor : file_descriptor_base
     {
-        acul::shared_ptr<acul::fs::mapped_file> mapping;
+        acul::shared_ptr<acul::fs::file_stream_base> content;
+        u32 flags = 0;
+
+        bool has_native_blocks() const noexcept { return (flags & UMBF_READ_FLAG_BIT_NATIVE_BLOCKS) != 0; }
 
         UMBF_EXPORT block_iterator begin() const;
         UMBF_EXPORT block_iterator end() const;
@@ -289,10 +303,11 @@ namespace umbf
         UMBF_EXPORT block_iterator operator++(int);
         UMBF_EXPORT bool operator==(const block_iterator &other) const noexcept;
         bool operator!=(const block_iterator &other) const noexcept { return !(*this == other); }
-        explicit operator bool() const noexcept { return static_cast<bool>(_current); }
+        explicit operator bool() const noexcept { return _source != nullptr; }
         bool failed() const noexcept { return !_result.success(); }
         const acul::op_result &result() const noexcept { return _result; }
 
+        // Reading a native block transfers ownership once, including across descriptor copies.
         UMBF_EXPORT bool read(u32 expected_signature, block *&block) const;
         UMBF_EXPORT acul::unique_ptr<block> read() const;
 
@@ -305,6 +320,13 @@ namespace umbf
             stop,
             skip
         };
+        block *&native_block() const noexcept
+        {
+            auto *memory = static_cast<acul::fs::memory_file *>(_source->content.get());
+            auto **slots = reinterpret_cast<block **>(memory->data() + _segment.offset);
+            return slots[_block_index];
+        }
+
         bool advance_segment();
         UMBF_EXPORT bool prepare_current();
         UMBF_EXPORT void set_end() noexcept;
@@ -322,6 +344,9 @@ namespace umbf
         acul::op_result _result = acul::make_op_success();
     };
 
+    // Native slots are consumed once. Copies of the descriptor share the same slots.
+    UMBF_EXPORT acul::op_result create_read_descriptor(const header &metadata, block_list &&blocks,
+                                                       read_descriptor &rd);
     UMBF_EXPORT acul::op_result create_read_descriptor(const acul::path &path, read_descriptor &rd);
     UMBF_EXPORT acul::op_result set_segment_table(read_descriptor &rd, const acul::vector<segment> &segments);
     UMBF_EXPORT acul::op_result read_segment(const read_descriptor &rd, const segment &segment,

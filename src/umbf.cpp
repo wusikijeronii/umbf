@@ -463,8 +463,7 @@ namespace umbf
 
     void close_read_descriptor(read_descriptor &view) noexcept
     {
-        view.mapping.reset();
-        static_cast<file_descriptor_base &>(view) = {};
+        view = {};
     }
 
     void close_write_descriptor(write_descriptor &view) noexcept
@@ -511,7 +510,7 @@ namespace umbf
         return *this;
     }
 
-    static acul::op_result create_read_descriptor_at(acul::shared_ptr<acul::fs::mapped_file> mapping, acul::path path,
+    static acul::op_result create_read_descriptor_at(acul::shared_ptr<acul::fs::file_stream_base> mapping, acul::path path,
                                                      u64 offset, u64 size, bool magic, read_descriptor &view)
     {
         close_read_descriptor(view);
@@ -520,10 +519,10 @@ namespace umbf
             size < header_size + detail::layout_header_size)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         read_descriptor parsed;
-        parsed.mapping = acul::move(mapping);
+        parsed.content = acul::move(mapping);
         parsed.path = acul::move(path);
         parsed.file = acul::make_shared<file>();
-        const char *data = parsed.mapping->data();
+        const char *data = parsed.content->data();
         detail::layout layout;
         ACUL_TRY(detail::parse_header({data + offset, header_size}, magic, *parsed.file));
         ACUL_TRY(detail::parse_layout({data + offset + header_size, detail::layout_header_size}, offset, size, magic,
@@ -536,6 +535,34 @@ namespace umbf
         parsed.table_size = layout.table_size;
         parsed.file->checksum = calculate_checksum(parsed.file->sg_table);
         view = acul::move(parsed);
+        return acul::make_op_success();
+    }
+
+    static void destroy_native_blocks(void *buffer, size_t size) noexcept
+    {
+        auto **slots = static_cast<block **>(buffer);
+        for (size_t i = 0; i < size / sizeof(block *); ++i)
+            if (slots[i]) acul::release(slots[i]);
+        acul::mem_allocator<block *>::deallocate(slots);
+    }
+
+    acul::op_result create_read_descriptor(const header &metadata, block_list &&blocks, read_descriptor &rd)
+    {
+        if (blocks.size() > UINT32_MAX) return acul::make_op_error(ACUL_OP_INVALID_SIZE);
+        read_descriptor result;
+        result.file = acul::make_shared<file>();
+        static_cast<header &>(*result.file) = metadata;
+        acul::vector<block *> slots;
+        slots.reserve(blocks.size());
+        for (const auto &value : blocks) slots.push_back(value.get());
+        const auto count = static_cast<u32>(slots.size());
+        result.payload_size = result.file_size = slots.size() * sizeof(block *);
+        if (count) result.file->sg_table.push_back({0u, result.payload_size, count, UMBF_SEGMENT_RAW, 0u});
+        result.content = acul::make_shared<acul::fs::memory_file>(acul::move(slots), destroy_native_blocks);
+        result.flags = UMBF_READ_FLAG_BIT_NATIVE_BLOCKS;
+        for (auto &value : blocks) value.release();
+        blocks.clear();
+        rd = acul::move(result);
         return acul::make_op_success();
     }
 
@@ -555,7 +582,8 @@ namespace umbf
     acul::op_result create_read_descriptor(const read_descriptor &parent, const block_iterator &block,
                                            read_descriptor &view, u32 type_sign)
     {
-        if (&parent == &view || block._source != &parent || !block._current || !parent.file || !parent.mapping)
+        if (&parent == &view || block._source != &parent || !block._current || !parent.file ||
+            !parent.content || parent.has_native_blocks())
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         const auto &segment = block._segment;
         if (segment.signature != UMBF_SEGMENT_RAW || block._payload_begin > segment.size ||
@@ -563,7 +591,7 @@ namespace umbf
             (type_sign && block._current.signature != type_sign))
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         const u64 offset = parent.payload_offset + segment.offset + block._payload_begin;
-        ACUL_TRY(create_read_descriptor_at(parent.mapping, parent.path, offset, block._current.size, false, view));
+        ACUL_TRY(create_read_descriptor_at(parent.content, parent.path, offset, block._current.size, false, view));
         if (view.file->type_sign != block._current.signature || (type_sign && view.file->type_sign != type_sign))
         {
             close_read_descriptor(view);
@@ -575,28 +603,24 @@ namespace umbf
     acul::op_result read_segment(const read_descriptor &view, u32 segment_index, acul::vector<char> &dst)
     {
         dst.clear();
-        if (!view.file || !view.mapping || segment_index >= view.file->sg_table.size())
+        if (!view.file || segment_index >= view.file->sg_table.size())
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         return read_segment(view, view.file->sg_table[segment_index], dst);
     }
 
     acul::op_result set_segment_table(read_descriptor &view, const acul::vector<segment> &segments)
     {
-        if (!view.file || !view.mapping) return acul::make_op_error(ACUL_OP_NULLPTR);
+        if (!view.file || !view.content) return acul::make_op_error(ACUL_OP_NULLPTR);
+        if (view.has_native_blocks()) return acul::make_op_error(ACUL_OP_INVALID_SIZE);
         acul::bin_stream bytes;
-        for (const auto &segment : segments)
-            bytes.write(segment.offset)
-                .write(segment.size)
-                .write(segment.block_count)
-                .write(segment.signature)
-                .write(segment.checksum);
+        for (const auto &segment : segments) bytes.write(segment);
         detail::layout layout{view.file_offset,
                               view.file_size,
                               view.payload_offset,
                               view.payload_size,
                               0u,
                               static_cast<u64>(bytes.size())};
-        file parsed = *view.file;
+        file parsed;
         ACUL_TRY(detail::parse_table({bytes.data(), bytes.size()}, parsed, layout));
         view.file->sg_table = acul::move(parsed.sg_table);
         view.file->checksum = calculate_checksum(view.file->sg_table);
@@ -606,14 +630,14 @@ namespace umbf
     acul::op_result get_encoded_segment(const read_descriptor &view, const segment &segment, byte_view &bytes)
     {
         bytes = {};
-        if (!view.file || !view.mapping || segment.offset > view.payload_size ||
+        if (!view.file || !view.content || view.has_native_blocks() || segment.offset > view.payload_size ||
             segment.size > view.payload_size - segment.offset)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
-        const u64 size = view.mapping->size();
+        const u64 size = view.content->size();
         if (view.payload_offset > size || segment.offset > size - view.payload_offset ||
             segment.size > size - view.payload_offset - segment.offset)
             return acul::make_op_error(ACUL_OP_INVALID_SIZE);
-        bytes = {view.mapping->data() + view.payload_offset + segment.offset, segment.size};
+        bytes = {view.content->data() + view.payload_offset + segment.offset, segment.size};
         return acul::make_op_success();
     }
 
@@ -720,12 +744,19 @@ namespace umbf
         _remaining = {table.data() + _next_index, table.size() - _next_index};
         _errors = error_policy::skip;
         const u32 requested_segment = _next_index;
-        if (!advance_segment() || !prepare_current()) return _result;
+        if (!advance_segment()) return _result;
+        if (_source->has_native_blocks())
+        {
+            if (_next_index - 1 == requested_segment) _block_index = local_block;
+            prepare_current();
+            return _result;
+        }
+        if (!prepare_current()) return _result;
         if (_next_index - 1 != requested_segment) local_block = 0;
         for (u32 index = 0u; index < local_block; ++index)
         {
             ++(*this);
-            if (!_current)
+            if (!_source)
             {
                 if (_result.success()) _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
                 return _result;
@@ -741,6 +772,21 @@ namespace umbf
             const auto &sg = _remaining.front();
             _remaining = _remaining.size() == 1 ? acul::span<const segment>{} : _remaining.subspan(1);
             const auto index = _next_index++;
+            if (_source->has_native_blocks())
+            {
+                auto *memory = static_cast<acul::fs::memory_file *>(_source->content.get());
+                if (!memory || sg.signature != UMBF_SEGMENT_RAW || sg.offset % sizeof(block *) != 0 ||
+                    sg.size != u64(sg.block_count) * sizeof(block *) || sg.offset > memory->size() ||
+                    sg.size > memory->size() - sg.offset)
+                {
+                    _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
+                    break;
+                }
+                if (!sg.block_count) continue;
+                _segment = sg;
+                _block_index = 0;
+                return true;
+            }
             acul::vector<char> data;
             const auto result = read_segment(*_source, sg, data);
             if (!result.success())
@@ -766,6 +812,12 @@ namespace umbf
     bool block_iterator::prepare_current()
     {
         _current = {};
+        if (_source->has_native_blocks())
+        {
+            const auto *value = native_block();
+            if (value) _current = {value->signature(), value->tag, nullptr, 0};
+            return true;
+        }
         if (_stream && detail::next_block(*_stream, _current, _payload_begin, _payload_end)) return true;
         _result = acul::make_op_error(ACUL_OP_INVALID_SIZE);
         set_end();
@@ -790,8 +842,8 @@ namespace umbf
 
     block_iterator &block_iterator::operator++()
     {
-        if (!_current) return *this;
-        _stream->pos(_payload_end);
+        if (!_source) return *this;
+        if (_stream) _stream->pos(_payload_end);
         ++_block_index;
 
         if (_block_index >= _segment.block_count && !advance_segment()) return *this;
@@ -808,7 +860,7 @@ namespace umbf
 
     bool block_iterator::operator==(const block_iterator &other) const noexcept
     {
-        if (!_current || !other._current) return !_current && !other._current;
+        if (!_source || !other._source) return !_source && !other._source;
         return _source == other._source && _segment.offset == other._segment.offset &&
                _block_index == other._block_index && _remaining.size() == other._remaining.size() &&
                _remaining.data() == other._remaining.data();
@@ -817,8 +869,15 @@ namespace umbf
     bool block_iterator::read(u32 expected_signature, block *&block) const
     {
         block = nullptr;
-        return _stream && _current.signature == expected_signature &&
-               detail::read_block(*_stream, _current, _payload_begin, _payload_end, block);
+        if (!_source || _current.signature != expected_signature) return false;
+        if (_source->has_native_blocks())
+        {
+            auto &slot = native_block();
+            block = slot;
+            slot = nullptr;
+            return block != nullptr;
+        }
+        return detail::read_block(*_stream, _current, _payload_begin, _payload_end, block);
     }
 
     acul::unique_ptr<block> block_iterator::read() const
