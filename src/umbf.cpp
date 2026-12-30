@@ -1064,14 +1064,14 @@ namespace umbf
 
             block *read_target(acul::bin_stream &stream)
             {
-                auto *target = acul::alloc<struct target>();
+                auto target = acul::make_unique<struct target>();
                 stream.read(target->header.vendor_sign)
                     .read(target->header.vendor_version)
                     .read(target->header.spec_version)
                     .read(target->header.type_sign)
                     .read(target->url)
                     .read(target->checksum);
-                return target;
+                return target.release();
             }
 
             void write_library(acul::bin_stream &stream, struct block *block)
@@ -1081,9 +1081,9 @@ namespace umbf
 
             block *read_library(acul::bin_stream &stream)
             {
-                auto *library = acul::alloc<struct library>();
+                auto library = acul::make_unique<struct library>();
                 stream.read(library->file_tree);
-                return library;
+                return library.release();
             }
         } // namespace
 

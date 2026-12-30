@@ -82,13 +82,13 @@ namespace umbf::registry
 
         block *read_image_atlas(acul::bin_stream &stream)
         {
-            auto *atlas = acul::alloc<struct atlas>();
+            auto atlas = acul::make_unique<struct atlas>();
             u16 count;
             stream.read(atlas->padding).read(count);
             atlas->pack_data.resize(count);
             for (auto &rect : atlas->pack_data)
                 stream.read(rect.size.x).read(rect.size.y).read(rect.offset.x).read(rect.offset.y);
-            return atlas;
+            return atlas.release();
         }
 
         void write_image_list(acul::bin_stream &stream, struct block *block)
@@ -107,7 +107,7 @@ namespace umbf::registry
 
         block *read_image_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<struct image_list>();
+            auto list = acul::make_unique<struct image_list>();
             u32 count = 0u;
             stream.read(count);
             list->images.resize(count);
@@ -118,7 +118,7 @@ namespace umbf::registry
                     .read(entry.header.type_sign)
                     .read(entry.blocks.first_block)
                     .read(entry.blocks.block_count);
-            return list;
+            return list.release();
         }
 
         u8 paeth_predictor(u8 left, u8 up, u8 upper_left)

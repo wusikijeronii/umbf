@@ -12,9 +12,9 @@ namespace umbf::registry
 
         block *read_object_info(acul::bin_stream &stream)
         {
-            auto *object = acul::alloc<struct scene::object_info>();
+            auto object = acul::make_unique<struct scene::object_info>();
             stream.read(object->id).read(object->parent_id).read(object->name);
-            return object;
+            return object.release();
         }
 
         void write_object_list(acul::bin_stream &stream, struct block *block)
@@ -27,12 +27,12 @@ namespace umbf::registry
 
         block *read_object_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<struct scene::object_list>();
+            auto list = acul::make_unique<struct scene::object_list>();
             u32 count = 0u;
             stream.read(count);
             list->objects.resize(count);
             for (auto &range : list->objects) stream.read(range.first_block).read(range.block_count);
-            return list;
+            return list.release();
         }
 
         void write_mesh(acul::bin_stream &stream, struct block *block)
@@ -66,7 +66,7 @@ namespace umbf::registry
 
         block *read_mesh(acul::bin_stream &stream)
         {
-            auto *mesh = acul::alloc<scene::mesh>();
+            auto mesh = acul::make_unique<scene::mesh>();
             auto &geometry = mesh->geometry;
             u32 vertex_count = 0u;
             u32 face_count = 0u;
@@ -100,7 +100,7 @@ namespace umbf::registry
                 .read(mesh->transform.rotation)
                 .read(mesh->transform.scale)
                 .read(mesh->transform.center);
-            return mesh;
+            return mesh.release();
         }
     } // namespace
 

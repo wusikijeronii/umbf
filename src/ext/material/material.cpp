@@ -11,9 +11,9 @@ namespace umbf::registry
 
         block *read_material(acul::bin_stream &stream)
         {
-            auto *material = acul::alloc<struct material>();
+            auto material = acul::make_unique<struct material>();
             stream.read(material->albedo);
-            return material;
+            return material.release();
         }
 
         void write_material_info(acul::bin_stream &stream, struct block *block)
@@ -26,12 +26,12 @@ namespace umbf::registry
 
         block *read_material_info(acul::bin_stream &stream)
         {
-            auto *block = acul::alloc<material_binding>();
+            auto block = acul::make_unique<material_binding>();
             u32 count = 0u;
             stream.read(block->id).read(block->name).read(count);
             block->assignments.resize(count);
             if (count != 0u) stream.read(block->assignments.data(), count);
-            return block;
+            return block.release();
         }
 
         void write_material_range(acul::bin_stream &stream, struct block *block)
@@ -43,12 +43,12 @@ namespace umbf::registry
 
         block *read_material_range(acul::bin_stream &stream)
         {
-            auto *block = acul::alloc<struct material_range>();
+            auto block = acul::make_unique<struct material_range>();
             u32 count = 0u;
             stream.read(block->mat_id).read(count);
             block->faces.resize(count);
             if (count != 0u) stream.read(block->faces.data(), count);
-            return block;
+            return block.release();
         }
 
         void write_material_list(acul::bin_stream &stream, struct block *block)
@@ -67,7 +67,7 @@ namespace umbf::registry
 
         block *read_material_list(acul::bin_stream &stream)
         {
-            auto *list = acul::alloc<struct material_list>();
+            auto list = acul::make_unique<struct material_list>();
             u32 count = 0u;
             stream.read(count);
             list->materials.resize(count);
@@ -78,7 +78,7 @@ namespace umbf::registry
                     .read(entry.header.type_sign)
                     .read(entry.blocks.first_block)
                     .read(entry.blocks.block_count);
-            return list;
+            return list.release();
         }
     } // namespace
 
