@@ -47,6 +47,9 @@ set_target_properties(${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
+    add_executable(umbf_layers_test tests/image_layers.cpp)
+    target_link_libraries(umbf_layers_test PRIVATE umbf)
+    add_test(NAME umbf_layers COMMAND umbf_layers_test)
     add_executable(umbf_cube_test tests/image_cube.cpp)
     target_link_libraries(umbf_cube_test PRIVATE umbf)
     add_test(NAME umbf_cube COMMAND umbf_cube_test)

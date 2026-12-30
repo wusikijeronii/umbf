@@ -1,4 +1,5 @@
 #include <umbf/ext/material/material.hpp>
+#include <limits>
 
 int main()
 {
@@ -89,9 +90,47 @@ int main()
     material.subsurface_radius = {1, 0.6f, 0.25f};
     material.transmission = 0.625f;
     material.absorption = {0, 0.5f, 4};
+    material.anisotropy = 0.8f;
+    material.anisotropy_rotation = -1.25f;
+    material.specular_texture = 13;
+    material.uv[2] = {4,8,-0.5f,0.25f};
+    material.layers.push_back({78, umbf::layer_mode::mix});
+    material.layers.push_back({23, umbf::layer_mode::detail, 0.6f, umbf::layer_normal, {2,3,0,1}, 5});
+    auto rejected = [&] {
+        acul::bin_stream bytes;
+        try { umbf::registry::material.write(bytes, &material); }
+        catch (const std::exception &) { return true; }
+        return false;
+    };
+    material.layers[0].strength = 1.5f;
+    if (!rejected()) return 31;
+    material.layers[0].strength = 1;
+    material.layers[0].mask_uv.x = std::numeric_limits<float>::quiet_NaN();
+    if (!rejected()) return 32;
+    material.layers[0].mask_uv.x = 1;
+    material.surface.select(umbf::scalar_input::roughness, umbf::component::alpha);
+    material.surface.select(umbf::scalar_input::mask, umbf::component::blue);
+    material.extra_textures[0] = 14;
+    material.extra_textures[5] = 15;
+    material.uv[11] = {4,2,1,0};
     acul::bin_stream current;
     umbf::registry::material.write(current, &material);
     auto loaded = read(current);
+    if (loaded->surface.components != (14u | (2u << 16)) || loaded->extra_textures[0] != 14 ||
+        loaded->extra_textures[5] != 15 || loaded->uv[11] != material.uv[11]) return 33;
+    auto hair = umbf::material{};
+    hair.surface.model = umbf::shading_model::hair;
+    hair.surface.hair_bounds = {2,3,4,10};
+    acul::bin_stream cards;
+    umbf::registry::material.write(cards, &hair);
+    auto restored = read(cards);
+    if (restored->surface.model != hair.surface.model || restored->surface.hair_bounds != hair.surface.hair_bounds)
+        return 34;
+    if (loaded->specular_texture != 13 || loaded->uv[2] != material.uv[2] || loaded->layers.size() != 2 ||
+        loaded->layers[0].material_id != 78 || loaded->layers[1].material_id != 23 ||
+        loaded->layers[1].mode != umbf::layer_mode::detail || loaded->layers[1].strength != 0.6f ||
+        loaded->layers[1].mask_texture != 5 || loaded->layers[1].mask_uv != material.layers[1].mask_uv ||
+        loaded->layers[1].channels != umbf::layer_normal) return 30;
     if (loaded->albedo.rgb != material.albedo.rgb || loaded->metallic != material.metallic ||
         loaded->roughness != material.roughness || loaded->normal_scale != material.normal_scale ||
         loaded->occlusion_strength != material.occlusion_strength || loaded->emission != material.emission ||
@@ -112,6 +151,29 @@ int main()
         loaded->subsurface_radius != material.subsurface_radius || previous->subsurface_weight != 0) return 17;
     if (loaded->transmission != material.transmission || previous->transmission != 0) return 18;
     if (loaded->absorption != material.absorption || previous->absorption != amal::vec3(0)) return 20;
+    if (loaded->anisotropy != material.anisotropy || loaded->anisotropy_rotation != material.anisotropy_rotation ||
+        previous->anisotropy != 0 || previous->anisotropy_rotation != 0) return 22;
+    for (auto mode : {umbf::alpha_mode::soft_mask, umbf::alpha_mode::blend})
+    {
+        auto card = material;
+        card.transmission = 0;
+        card.opacity = 1;
+        card.alpha_mode = mode;
+        acul::bin_stream bytes;
+        umbf::registry::material.write(bytes, &card);
+        auto restored = read(bytes);
+        if (restored->alpha_mode != mode || restored->opacity != 1 || restored->alpha_cutoff != card.alpha_cutoff)
+            return 24;
+    }
+    material.anisotropy = 1.1f;
+    try
+    {
+        acul::bin_stream bad;
+        umbf::registry::material.write(bad, &material);
+        return 23;
+    }
+    catch (const acul::runtime_error &) {}
+    material.anisotropy = 0;
     material.absorption.x = -1;
     try
     {

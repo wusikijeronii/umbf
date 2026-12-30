@@ -25,6 +25,7 @@ namespace umbf
         {
             image = 0x7684573F,
             image_cube = 0xC858FA29,
+            image_layer_composition = 0xD4BA923E,
             images_list = 0xB1E7C51A,
             atlas = 0xA3903A92,
         };
@@ -109,6 +110,29 @@ namespace umbf
         u32 signature() const noexcept override { return sign_block::image_cube; }
     };
 
+    struct image_layer
+    {
+        acul::string name;
+        // File-local index into sg_table. Zero denotes an unbound in-memory layer.
+        u32 segment_index = 0;
+        bool operator==(const image_layer &) const = default;
+    };
+
+    // Display order is independent of segment order. The first entry is the default.
+    struct image_layer_composition final : block
+    {
+        acul::vector<image_layer> layers;
+
+        u32 signature() const noexcept override { return sign_block::image_layer_composition; }
+    };
+
+    enum class layer_directory_status { absent, ready, invalid };
+
+    // Standalone UMIA stores its directory in segment zero. Keep rd open for
+    // repeated lookups. The caller owns the returned pixels (release_pixels).
+    UMBF_EXPORT layer_directory_status read_image_composition(const read_descriptor &rd, image_layer_composition &out);
+    UMBF_EXPORT acul::unique_ptr<image2d> read_image_layer(const read_descriptor &rd, const image_layer &layer);
+
     struct image_list final : block
     {
         acul::vector<resource_range> images;
@@ -138,6 +162,7 @@ namespace umbf
         extern UMBF_EXPORT const block_stream image;
         extern UMBF_EXPORT const block_stream image_cube;
         extern UMBF_EXPORT const block_stream image_atlas;
+        extern UMBF_EXPORT const block_stream image_layer_composition;
         extern UMBF_EXPORT const block_stream image_list;
         extern UMBF_EXPORT const segment_codec segment_image_codec;
     } // namespace registry
@@ -146,6 +171,7 @@ namespace umbf
     {
         resolver.block_streams[sign_block::image_cube] = &registry::image_cube;
         resolver.block_streams[sign_block::image] = &registry::image;
+        resolver.block_streams[sign_block::image_layer_composition] = &registry::image_layer_composition;
         resolver.block_streams[sign_block::images_list] = &registry::image_list;
         resolver.block_streams[sign_block::atlas] = &registry::image_atlas;
     }

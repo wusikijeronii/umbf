@@ -12,6 +12,7 @@
 #include <acul/utility.hpp>
 #include <inttypes.h>
 #include <umbf/umbf.hpp>
+#include <umbf/ext/image/image.hpp>
 #include "read.hpp"
 
 log_context g_log_context{nullptr, nullptr};
@@ -526,9 +527,31 @@ namespace umbf
         const char *data = parsed.mapping->data();
         detail::layout layout;
         ACUL_TRY(detail::parse_header({data + offset, header_size}, magic, *parsed.file));
-        ACUL_TRY(detail::parse_layout({data + offset + header_size, detail::layout_header_size}, offset, size, magic,
-                                      layout));
-        ACUL_TRY(detail::parse_table({data + layout.table_offset, layout.table_size}, *parsed.file, layout));
+        const auto status = detail::parse_layout({data + offset + header_size, detail::layout_header_size},
+                                                 offset, size, magic, layout);
+        if (status.success())
+        {
+            ACUL_TRY(detail::parse_table({data + layout.table_offset, layout.table_size}, *parsed.file, layout));
+        }
+        else
+        {
+            // Legacy single-segment UMIA stored a 24-byte entry and a 12-byte
+            // footer after the payload. Its file CRC is the only segment's CRC.
+            constexpr size_t tail = 2 * sizeof(u64) + 2 * sizeof(u32) + sizeof(u64) + sizeof(u32);
+            if (!magic || parsed.file->type_sign != sign_block::format::image || size <= header_size + tail)
+                return status;
+            const u64 bytes = size - header_size - tail;
+            acul::bin_stream stream(data + offset + size - tail, tail);
+            segment entry{};
+            u64 payload;
+            stream.read(entry.offset).read(entry.size).read(entry.block_count).read(entry.signature)
+                .read(payload).read(entry.checksum);
+            if (entry.offset || entry.size != bytes || payload != bytes || entry.block_count != 1 ||
+                (entry.signature != UMBF_SEGMENT_RAW && entry.signature != UMBF_SEGMENT_COMPRESSED_IMAGE &&
+                 entry.signature != UMBF_SEGMENT_COMPRESSED)) return status;
+            layout = {offset, size, offset + header_size, bytes, offset + header_size + bytes, tail};
+            parsed.file->sg_table.push_back(entry);
+        }
         parsed.file_offset = offset;
         parsed.file_size = layout.file_size;
         parsed.payload_offset = layout.payload_offset;

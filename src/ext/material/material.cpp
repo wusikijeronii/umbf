@@ -9,7 +9,8 @@ namespace umbf::registry
         {
             for (float v : {m.absorption.x, m.absorption.y, m.absorption.z})
                 if (!(v >= 0 && std::isfinite(v))) throw acul::runtime_error("Invalid PBR absorption");
-            if ((m.alpha_mode != alpha_mode::opaque && m.alpha_mode != alpha_mode::mask) ||
+            if ((m.alpha_mode != alpha_mode::opaque && m.alpha_mode != alpha_mode::mask &&
+                 m.alpha_mode != alpha_mode::soft_mask && m.alpha_mode != alpha_mode::blend) ||
                 !(m.transmission >= 0 && m.transmission <= 1 && m.opacity >= 0.0f && m.opacity <= 1.0f &&
                   m.alpha_cutoff >= 0.0f && m.alpha_cutoff <= 1.0f))
                 throw acul::runtime_error("Invalid PBR material coverage");
@@ -19,6 +20,12 @@ namespace umbf::registry
         {
             if (!(m.coat_weight >= 0 && m.coat_weight <= 1 && m.coat_roughness >= 0 && m.coat_roughness <= 1))
                 throw acul::runtime_error("Invalid PBR clearcoat parameters");
+        }
+
+        void validate_anisotropy(const struct material &m)
+        {
+            if (!(m.anisotropy >= 0 && m.anisotropy <= 1 && std::isfinite(m.anisotropy_rotation)))
+                throw acul::runtime_error("Invalid PBR anisotropy");
         }
 
         void validate_sheen(const struct material &m)
@@ -52,6 +59,30 @@ namespace umbf::registry
                 if (!(v >= 0 && v <= 1)) throw acul::runtime_error("Invalid subsurface weight or radius");
         }
 
+        void validate_uv(const amal::vec4 &uv)
+        {
+            for (float v : {uv.x, uv.y, uv.z, uv.w})
+                if (!std::isfinite(v)) throw acul::runtime_error("Invalid material UV transform");
+        }
+
+        void validate_surface(const struct material &m)
+        {
+            validate_uv(m.surface.hair_bounds);
+            if (m.surface.hair_bounds.w <= 0 || m.surface.model > shading_model::hair || m.surface.components >> 18)
+                throw acul::runtime_error("Invalid surface settings");
+            for (auto id : m.extra_textures)
+                if (id < -1) throw acul::runtime_error("Invalid texture index");
+        }
+
+        void validate_layer(const material_layer &layer)
+        {
+            validate_uv(layer.mask_uv);
+            if ((layer.mode != layer_mode::mix && layer.mode != layer_mode::detail) ||
+                !(layer.strength >= 0 && layer.strength <= 1) || (layer.channels & ~layer_all) ||
+                layer.mask_texture < -1)
+                throw acul::runtime_error("Invalid PBR layer");
+        }
+
         void write_material(acul::bin_stream &stream, struct block *block)
         {
             const auto &m = *static_cast<const struct material *>(block);
@@ -61,7 +92,8 @@ namespace umbf::registry
             validate_water(m);
             validate_fresnel(m);
             validate_subsurface(m);
-            stream.write(m.albedo).write(u8{9});
+            validate_anisotropy(m);
+            stream.write(m.albedo).write(u8{12});
             stream.write(m.metallic).write(m.roughness).write(m.normal_scale).write(m.occlusion_strength)
                 .write(m.emission).write(m.metallic_roughness_texture).write(m.normal_texture)
                 .write(m.emission_texture).write(m.occlusion_texture)
@@ -70,7 +102,25 @@ namespace umbf::registry
             stream.write(m.ior).write(m.specular_weight).write(m.specular_color).write(m.metallic_edge_tint)
                 .write(m.complex_ior).write(m.eta).write(m.kappa);
             stream.write(m.subsurface_weight).write(m.subsurface_scale_mm).write(m.subsurface_radius).write(m.transmission);
-            stream.write(m.absorption);
+            stream.write(m.absorption).write(m.anisotropy).write(m.anisotropy_rotation);
+            if (m.layers.size() > UINT32_MAX || m.specular_texture < -1)
+                throw acul::runtime_error("Invalid layered material");
+            validate_surface(m);
+            stream.write(m.specular_texture);
+            stream.write(m.surface.model).write(m.surface.components).write(m.surface.hair_bounds);
+            for (auto id : m.extra_textures) stream.write(id);
+            for (const auto &uv : m.uv)
+            {
+                validate_uv(uv);
+                stream.write(uv);
+            }
+            stream.write(static_cast<u32>(m.layers.size()));
+            for (const auto &layer : m.layers)
+            {
+                validate_layer(layer);
+                stream.write(layer.material_id).write(layer.mode).write(layer.strength).write(layer.channels)
+                    .write(layer.mask_uv).write(layer.mask_texture);
+            }
         }
 
         block *read_material(acul::bin_stream &stream)
@@ -82,7 +132,7 @@ namespace umbf::registry
             {
                 u8 version = 0;
                 stream.read(version);
-                if (version < 1 || version > 9) throw acul::runtime_error("Unsupported PBR material version");
+                if (version < 1 || version > 12) throw acul::runtime_error("Unsupported PBR material version");
                 stream.read(m->metallic).read(m->roughness).read(m->normal_scale).read(m->occlusion_strength)
                     .read(m->emission).read(m->metallic_roughness_texture).read(m->normal_texture)
                     .read(m->emission_texture).read(m->occlusion_texture);
@@ -118,6 +168,39 @@ namespace umbf::registry
                 }
                 if (version >= 8) stream.read(m->transmission);
                 if (version >= 9) stream.read(m->absorption);
+                if (version >= 10)
+                {
+                    stream.read(m->anisotropy).read(m->anisotropy_rotation);
+                    validate_anisotropy(*m);
+                }
+                if (version >= 11)
+                {
+                    stream.read(m->specular_texture);
+                    if (version >= 12)
+                    {
+                        stream.read(m->surface.model).read(m->surface.components).read(m->surface.hair_bounds);
+                        for (auto &id : m->extra_textures) stream.read(id);
+                        validate_surface(*m);
+                    }
+                    for (u32 i = 0; i < (version >= 12 ? material_slots : 6u); ++i)
+                    {
+                        auto &uv = m->uv[i];
+                        stream.read(uv);
+                        validate_uv(uv);
+                    }
+                    u32 count;
+                    stream.read(count);
+                    constexpr size_t stride = sizeof(u64) + sizeof(u8) + 3 * sizeof(u32) + sizeof(amal::vec4);
+                    if (m->specular_texture < -1 || count > (stream.size() - stream.pos()) / stride)
+                        throw acul::runtime_error("Invalid layered material payload");
+                    m->layers.resize(count);
+                    for (auto &layer : m->layers)
+                    {
+                        stream.read(layer.material_id).read(layer.mode).read(layer.strength).read(layer.channels)
+                            .read(layer.mask_uv).read(layer.mask_texture);
+                        validate_layer(layer);
+                    }
+                }
                 validate_coverage(*m);
             }
             else if (m->albedo.textured)

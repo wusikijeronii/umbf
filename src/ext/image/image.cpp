@@ -7,7 +7,9 @@
 #include <acul/utility.hpp>
 #include <umbf/ext/image/image.hpp>
 
+#include "../../read.hpp"
 #include <bit>
+#include <cstring>
 #include <limits>
 
 size_t umbf::image_cube::pixel_byte_count() const
@@ -31,6 +33,53 @@ size_t umbf::image_cube::pixel_byte_count() const
         size += static_cast<size_t>(area) * stride;
     }
     return size;
+}
+
+namespace umbf
+{
+    // Do not use the recovery iterator for random access: it can skip a corrupt segment.
+    static block *decode_layer_block(segment_buffer &bytes, const payload_view &view)
+    {
+        const auto begin = static_cast<size_t>(view.data - bytes.data());
+        acul::bin_stream stream(acul::move(bytes));
+        block *value = nullptr;
+        return detail::read_block(stream, view, begin, begin + view.size, value) ? value : nullptr;
+    }
+
+    layer_directory_status read_image_composition(const read_descriptor &rd, image_layer_composition &out)
+    {
+        using status = layer_directory_status;
+        out.layers.clear();
+        if (!rd.file || rd.file->sg_table.empty()) return status::invalid;
+        const auto &segments = rd.file->sg_table;
+        segment_buffer data;
+        payload_view view;
+        if (!read_block(rd, 0, 0, data, view).success()) return status::invalid;
+        if (view.signature != sign_block::image_layer_composition) return status::absent;
+        if (view.tag || segments[0].block_count != 1) return status::invalid;
+        acul::unique_ptr<image_layer_composition> meta(
+            static_cast<image_layer_composition *>(decode_layer_block(data, view)));
+        if (!meta || meta->layers.size() + 1 != segments.size()) return status::invalid;
+        acul::vector<u8> used(segments.size(), 0);
+        for (const auto &entry : meta->layers)
+        {
+            const u32 i = entry.segment_index;
+            if (!i || i >= segments.size() || used[i] || segments[i].block_count != 1) return status::invalid;
+            used[i] = 1;
+        }
+        out.layers = acul::move(meta->layers);
+        return status::ready;
+    }
+
+    acul::unique_ptr<image2d> read_image_layer(const read_descriptor &rd, const image_layer &layer)
+    {
+        const u32 i = layer.segment_index;
+        if (!rd.file || !i || i >= rd.file->sg_table.size() || rd.file->sg_table[i].block_count != 1) return nullptr;
+        segment_buffer bytes;
+        payload_view view;
+        if (!read_block(rd, i, 0, bytes, view).success() || view.signature != sign_block::image || view.tag) return nullptr;
+        return acul::unique_ptr<image2d>(static_cast<image2d *>(decode_layer_block(bytes, view)));
+    }
 }
 
 namespace umbf::registry
@@ -140,6 +189,38 @@ namespace umbf::registry
             for (auto &rect : atlas->pack_data)
                 stream.read(rect.size.x).read(rect.size.y).read(rect.offset.x).read(rect.offset.y);
             return atlas;
+        }
+
+        void write_composition(acul::bin_stream &stream, block *value)
+        {
+            const auto &layers = static_cast<struct image_layer_composition *>(value)->layers;
+            if (layers.empty() || layers.size() >= UINT32_MAX) throw acul::runtime_error("Invalid image layer count");
+            stream.write(static_cast<u32>(layers.size()));
+            for (u32 i = 0; i < layers.size(); ++i)
+            {
+                const auto &layer = layers[i];
+                if (layer.name.empty() || std::memchr(layer.name.data(), 0, layer.name.size()))
+                    throw acul::runtime_error("Invalid image layer name");
+                stream.write(layer.name).write(layer.segment_index ? layer.segment_index : i + 1);
+            }
+        }
+
+        block *read_composition(acul::bin_stream &stream)
+        {
+            auto result = acul::make_unique<struct image_layer_composition>();
+            u32 count;
+            stream.read(count);
+            if (!count || count > (stream.size() - stream.pos()) / (sizeof(u32) + 2))
+                throw acul::runtime_error("Invalid image layer count");
+            for (u32 i = 0; i < count; ++i)
+            {
+                result->layers.emplace_back();
+                auto &entry = result->layers.back();
+                stream.read(entry.name).read(entry.segment_index);
+                if (entry.name.empty() || !entry.segment_index) throw acul::runtime_error("Invalid image layer");
+            }
+            if (stream.pos() != stream.size()) throw acul::runtime_error("Trailing image layer metadata");
+            return result.release();
         }
 
         void write_image_list(acul::bin_stream &stream, struct block *block)
@@ -510,6 +591,7 @@ namespace umbf::registry
     const block_stream image{read_image, write_image};
     const block_stream image_cube{read_cube, write_cube};
     const block_stream image_atlas{read_image_atlas, write_image_atlas};
+    const block_stream image_layer_composition{read_composition, write_composition};
     const block_stream image_list{read_image_list, write_image_list};
     const segment_codec segment_image_codec{encode_compressed_image_segment, decode_compressed_image_segment};
 } // namespace umbf::registry
