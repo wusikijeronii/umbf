@@ -566,6 +566,17 @@ namespace umbf
         return acul::make_op_success();
     }
 
+    acul::op_result create_read_descriptor(byte_view bytes, read_descriptor &view)
+    {
+        if (!bytes.data || bytes.size > SIZE_MAX)
+        {
+            close_read_descriptor(view);
+            return acul::make_op_error(ACUL_OP_INVALID_SIZE);
+        }
+        auto mapping = acul::make_shared<acul::fs::borrowed_file>(bytes.data, static_cast<size_t>(bytes.size));
+        return create_read_descriptor_at(acul::move(mapping), {}, 0, bytes.size, true, view);
+    }
+
     acul::op_result create_read_descriptor(const acul::path &path, read_descriptor &view)
     {
         auto mapping = acul::make_shared<acul::fs::mapped_file>();

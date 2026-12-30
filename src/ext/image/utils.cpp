@@ -1087,6 +1087,21 @@ namespace umbf
         if (atlas_size.x > 0 && atlas_size.y > 0) _skyline_nodes.push_back({0, 0, atlas_size.x});
     }
 
+    bool skyline_packer::grow(const amal::ivec2 &atlas_size)
+    {
+        if (atlas_size.x < _atlas_size.x || atlas_size.y < _atlas_size.y) return false;
+        // Existing heights and waste rectangles stay valid. Only the new strip has no skyline yet.
+        const i32 extra = atlas_size.x - _atlas_size.x;
+        if (_skyline_nodes.empty()) reset(atlas_size, _padding);
+        else if (extra > 0)
+        {
+            if (_skyline_nodes.back().y == 0) _skyline_nodes.back().width += extra;
+            else _skyline_nodes.push_back({_atlas_size.x, 0, extra});
+        }
+        _atlas_size = atlas_size;
+        return true;
+    }
+
     bool skyline_packer::add_locked(const amal::irect &rect)
     {
         if (amal::is_rect_empty(rect)) return false;

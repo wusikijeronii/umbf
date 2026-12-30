@@ -348,6 +348,8 @@ namespace umbf
     UMBF_EXPORT acul::op_result create_read_descriptor(const header &metadata, block_list &&blocks,
                                                        read_descriptor &rd);
     UMBF_EXPORT acul::op_result create_read_descriptor(const acul::path &path, read_descriptor &rd);
+    // Borrowed encoded file. Keep bytes alive and immutable until all descriptors and views are released.
+    UMBF_EXPORT acul::op_result create_read_descriptor(byte_view bytes, read_descriptor &rd);
     UMBF_EXPORT acul::op_result set_segment_table(read_descriptor &rd, const acul::vector<segment> &segments);
     UMBF_EXPORT acul::op_result read_segment(const read_descriptor &rd, const segment &segment,
                                              acul::vector<char> &dst);

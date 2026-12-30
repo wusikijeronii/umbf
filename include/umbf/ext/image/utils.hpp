@@ -98,6 +98,7 @@ namespace umbf
         UMBF_EXPORT explicit skyline_packer(const amal::ivec2 &atlas_size, i32 padding = 0);
 
         UMBF_EXPORT void reset(const amal::ivec2 &atlas_size, i32 padding = 0);
+        UMBF_EXPORT bool grow(const amal::ivec2 &atlas_size);
         UMBF_EXPORT bool add_locked(const amal::irect &rect);
         UMBF_EXPORT bool pack_rect(amal::irect &rect,
                                    skyline_heuristic::enum_type heuristic = skyline_heuristic::bottom_left);

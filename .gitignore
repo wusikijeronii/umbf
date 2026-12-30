@@ -4,3 +4,4 @@ build/
 *.exe
 *.dll
 *.a
+*.pyc
